@@ -1,0 +1,630 @@
+/*
+ * Contador de monedas: lógica principal.
+ * Principios: nada debe tumbar la app. Cada pieza (cámara, worker, almacenamiento)
+ * tiene su propio manejo de errores, reintentos con espera creciente y un plan B.
+ */
+/* global Clasificador, Estabilizacion */
+(function () {
+  'use strict';
+
+  const C = Clasificador;
+  const LADO_MAX = 640;          // resolución de análisis (equilibrio velocidad/precisión)
+  const INTERVALO_MS = 180;      // ~5 análisis por segundo
+  const LIMITE_RESPUESTA_MS = 6000;
+  const MAX_REINICIOS_WORKER = 5;
+  const CLAVE_CALIBRACION = 'contador-monedas:escala';
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    video: $('video'), capa: $('capa'), escenario: $('escenario'),
+    total: $('total'), numMonedas: $('num-monedas'), estado: $('estado'),
+    lista: $('lista-conteos'), cambio: $('cambio'), pista: $('pista-calibrar'),
+    aviso: $('aviso'), avisoTexto: $('aviso-texto'), avisoReintentar: $('aviso-reintentar'), avisoFoto: $('aviso-foto'),
+    btnPausa: $('btn-pausa'), btnCalibrar: $('btn-calibrar'), btnFoto: $('btn-foto'), btnCamara: $('btn-camara'),
+    inputFoto: $('input-foto'), dialogo: $('dialogo-calibrar'), opciones: $('opciones-calibrar'),
+    btnQuitarCal: $('btn-quitar-calibracion'),
+  };
+
+  const estado = {
+    modo: 'camara',           // 'camara' | 'foto'
+    pausado: false,
+    calibrando: false,
+    escalaCalibrada: leerCalibracion(),
+    escalaPrevia: null,
+    ultimas: [],               // monedas del último resultado (coordenadas de análisis)
+    fuente: null,              // { ancho, alto, factor } del último cuadro analizado
+    imagenFoto: null,
+    totalMostrado: null,
+    camaraFrontal: false,
+  };
+
+  const estabilizador = new Estabilizacion.Estabilizador(7, C.ORDEN);
+  const lienzoAnalisis = document.createElement('canvas');
+  const ctxAnalisis = lienzoAnalisis.getContext('2d', { willReadFrequently: true });
+  const ctxCapa = el.capa.getContext('2d');
+
+  // ---------------- Utilidades ----------------
+  function dinero(v) {
+    return '$' + v.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function ponerEstado(texto, tipo) {
+    el.estado.textContent = texto;
+    el.estado.dataset.tipo = tipo;
+  }
+
+  function mostrarAviso(texto, conReintentar) {
+    el.avisoTexto.textContent = texto;
+    el.avisoReintentar.hidden = !conReintentar;
+    el.aviso.hidden = false;
+  }
+
+  function ocultarAviso() {
+    el.aviso.hidden = true;
+  }
+
+  // localStorage puede fallar (modo privado, almacenamiento lleno): nunca debe romper la app.
+  function leerCalibracion() {
+    try {
+      const v = parseFloat(localStorage.getItem(CLAVE_CALIBRACION));
+      return Number.isFinite(v) && v > 0 ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function guardarCalibracion(v) {
+    try {
+      if (v) localStorage.setItem(CLAVE_CALIBRACION, String(v));
+      else localStorage.removeItem(CLAVE_CALIBRACION);
+    } catch (_) {
+      /* sin almacenamiento: la calibración dura solo esta sesión */
+    }
+  }
+
+  const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+  const espera = (intento) => Math.min(10000, 500 * 2 ** intento); // 0.5s, 1s, 2s… máx 10s
+
+  // ---------------- Conteos en pantalla ----------------
+  function construirChips() {
+    el.lista.innerHTML = '';
+    for (const id of C.ORDEN) {
+      const li = document.createElement('li');
+      li.className = 'chip';
+      li.dataset.id = id;
+      li.innerHTML = `<span>${C.POR_ID[id].nombre}</span><strong>0</strong>`;
+      el.lista.appendChild(li);
+    }
+  }
+
+  function actualizarConteos(conteo) {
+    let n = 0;
+    for (const id of C.ORDEN) {
+      const chip = el.lista.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      const c = conteo[id] || 0;
+      n += c;
+      if (chip) {
+        chip.querySelector('strong').textContent = c;
+        chip.classList.toggle('activo', c > 0);
+        chip.setAttribute('aria-label', `${c} de ${C.POR_ID[id].nombre}`);
+      }
+    }
+    const total = C.totalDe(conteo);
+    el.total.textContent = dinero(total);
+    el.numMonedas.textContent = n === 1 ? '1 moneda' : `${n} monedas`;
+
+    if (estado.totalMostrado !== null && total !== estado.totalMostrado) {
+      const dif = Math.round((total - estado.totalMostrado) * 100) / 100;
+      el.cambio.textContent = `Cambio: ${dif > 0 ? '+' : '−'}${dinero(Math.abs(dif))}`;
+      clearTimeout(actualizarConteos.t);
+      actualizarConteos.t = setTimeout(() => (el.cambio.textContent = ''), 2500);
+    }
+    estado.totalMostrado = total;
+  }
+
+  // ---------------- Dibujo ----------------
+  // Convierte coordenadas de análisis a coordenadas de pantalla según cómo se ve la fuente.
+  function transformacion(anchoFuente, altoFuente, modoAjuste) {
+    const r = el.capa.getBoundingClientRect();
+    const esc = modoAjuste === 'cubrir'
+      ? Math.max(r.width / anchoFuente, r.height / altoFuente)
+      : Math.min(r.width / anchoFuente, r.height / altoFuente);
+    return {
+      esc,
+      dx: (r.width - anchoFuente * esc) / 2,
+      dy: (r.height - altoFuente * esc) / 2,
+      ancho: r.width,
+      alto: r.height,
+    };
+  }
+
+  function ajustarCapa() {
+    const r = el.capa.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(r.width * dpr);
+    const h = Math.round(r.height * dpr);
+    if (el.capa.width !== w || el.capa.height !== h) {
+      el.capa.width = w;
+      el.capa.height = h;
+    }
+    ctxCapa.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function dibujar(monedas) {
+    ajustarCapa();
+    const f = estado.fuente;
+    const r = el.capa.getBoundingClientRect();
+    ctxCapa.clearRect(0, 0, r.width, r.height);
+    if (!f) return;
+    const ajuste = estado.modo === 'foto' ? 'contener' : 'cubrir';
+    const t = transformacion(f.anchoOriginal, f.altoOriginal, ajuste);
+    if (estado.modo === 'foto' && estado.imagenFoto) {
+      ctxCapa.drawImage(estado.imagenFoto, t.dx, t.dy, f.anchoOriginal * t.esc, f.altoOriginal * t.esc);
+    }
+    const tamLetra = Math.max(13, Math.min(18, r.width / 30));
+    ctxCapa.font = `600 ${tamLetra}px system-ui, sans-serif`;
+    ctxCapa.textAlign = 'center';
+    ctxCapa.textBaseline = 'middle';
+    for (const m of monedas) {
+      const x = t.dx + (m.x / f.factor) * t.esc;
+      const y = t.dy + (m.y / f.factor) * t.esc;
+      const rad = (m.radio / f.factor) * t.esc;
+      const segura = m.confianza >= 0.5;
+      ctxCapa.lineWidth = 3;
+      ctxCapa.strokeStyle = segura ? '#3ecf8e' : '#f5a524';
+      ctxCapa.beginPath();
+      ctxCapa.arc(x, y, rad, 0, Math.PI * 2);
+      ctxCapa.stroke();
+      const texto = C.POR_ID[m.id].nombre + (segura ? '' : '?');
+      const ancho = ctxCapa.measureText(texto).width + 12;
+      const ty = Math.max(tamLetra, y - rad - tamLetra * 0.9);
+      ctxCapa.fillStyle = 'rgba(0,0,0,.75)';
+      ctxCapa.fillRect(x - ancho / 2, ty - tamLetra * 0.7, ancho, tamLetra * 1.4);
+      ctxCapa.fillStyle = '#fff';
+      ctxCapa.fillText(texto, x, ty);
+    }
+  }
+
+  // ---------------- Worker con autorrecuperación ----------------
+  const detector = {
+    worker: null,
+    listo: false,
+    pendiente: null,        // { id, inicio, resolver }
+    siguienteId: 1,
+    reinicios: 0,
+
+    iniciar() {
+      this.detener();
+      this.listo = false;
+      this.inicioCarga = performance.now();
+      ponerEstado('Cargando detector…', 'cargando');
+      try {
+        this.worker = new Worker('js/worker-detector.js');
+      } catch (e) {
+        return this.fallo('No se pudo iniciar el detector: ' + e.message);
+      }
+      this.worker.onmessage = (ev) => this.mensaje(ev.data || {});
+      this.worker.onerror = (ev) => {
+        ev.preventDefault();
+        this.fallo('El detector se detuvo: ' + (ev.message || 'error desconocido'));
+      };
+    },
+
+    detener() {
+      if (this.worker) {
+        try { this.worker.terminate(); } catch (_) { /* ya detenido */ }
+      }
+      this.worker = null;
+      if (this.pendiente) {
+        this.pendiente.resolver(null);
+        this.pendiente = null;
+      }
+    },
+
+    mensaje(m) {
+      if (m.tipo === 'listo') {
+        this.listo = true;
+        this.reinicios = 0;
+        actualizarEstadoGeneral();
+        if (estado.modo === 'foto' && estado.imagenFoto) analizarFoto(estado.imagenFoto);
+      } else if (m.tipo === 'error-fatal') {
+        this.fallo(m.mensaje);
+      } else if (m.tipo === 'resultado' && this.pendiente && m.id === this.pendiente.id) {
+        const p = this.pendiente;
+        this.pendiente = null;
+        p.resolver(m);
+      }
+    },
+
+    async fallo(motivo) {
+      console.warn('[detector]', motivo);
+      this.detener();
+      this.listo = false;
+      if (this.reinicios >= MAX_REINICIOS_WORKER) {
+        ponerEstado('Detector sin respuesta', 'error');
+        mostrarAviso('El detector no logró iniciar. Revisa tu conexión y vuelve a intentarlo.', true);
+        return;
+      }
+      const ms = espera(this.reinicios++);
+      ponerEstado(`Reintentando detector (${this.reinicios}/${MAX_REINICIOS_WORKER})…`, 'aviso');
+      await esperar(ms);
+      this.iniciar();
+    },
+
+    analizar(datos) {
+      if (!this.worker || !this.listo) return Promise.resolve(null);
+      if (this.pendiente) return Promise.resolve(null); // uno a la vez: nunca se acumula trabajo
+      const id = this.siguienteId++;
+      return new Promise((resolver) => {
+        this.pendiente = { id, inicio: performance.now(), resolver };
+        try {
+          this.worker.postMessage({ tipo: 'detectar', id, ...datos }, [datos.pixeles]);
+        } catch (e) {
+          this.pendiente = null;
+          resolver(null);
+          this.fallo('No se pudo enviar el cuadro: ' + e.message);
+        }
+      });
+    },
+
+    // Perro guardián: si el worker se cuelga, se reinicia.
+    vigilar() {
+      // Si el detector no termina de cargar en un tiempo razonable, también se reinicia.
+      if (this.worker && !this.listo && performance.now() - this.inicioCarga > 40000) {
+        return this.fallo('El detector tardó demasiado en cargar');
+      }
+      if (this.pendiente && performance.now() - this.pendiente.inicio > LIMITE_RESPUESTA_MS) {
+        this.fallo('Tiempo de respuesta agotado');
+      }
+    },
+  };
+  setInterval(() => detector.vigilar(), 1000);
+
+  // ---------------- Cámara con reconexión ----------------
+  const camara = {
+    flujo: null,
+    intentos: 0,
+    iniciando: false,
+
+    async iniciar() {
+      if (this.iniciando) return;
+      this.iniciando = true;
+      this.detener();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        this.iniciando = false;
+        ponerEstado('Sin cámara', 'error');
+        mostrarAviso(
+          window.isSecureContext
+            ? 'Este navegador no permite usar la cámara. Puedes analizar una foto.'
+            : 'La cámara solo funciona en una página segura (https). Puedes analizar una foto.',
+          false,
+        );
+        return;
+      }
+      // Plan A: cámara trasera en buena resolución. Plan B: cualquier cámara.
+      const opciones = [
+        { video: { facingMode: { ideal: estado.camaraFrontal ? 'user' : 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: true, audio: false },
+      ];
+      let ultimoError = null;
+      for (const op of opciones) {
+        try {
+          this.flujo = await navigator.mediaDevices.getUserMedia(op);
+          break;
+        } catch (e) {
+          ultimoError = e;
+          if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) break;
+        }
+      }
+      this.iniciando = false;
+      if (!this.flujo) return this.error(ultimoError);
+
+      this.intentos = 0;
+      el.video.srcObject = this.flujo;
+      for (const pista of this.flujo.getVideoTracks()) {
+        pista.addEventListener('ended', () => this.reconectar('La cámara se desconectó'));
+      }
+      try {
+        await el.video.play();
+      } catch (_) {
+        /* algunos navegadores requieren un toque: el siguiente toque la reanuda */
+      }
+      ocultarAviso();
+      actualizarEstadoGeneral();
+    },
+
+    detener() {
+      if (this.flujo) {
+        for (const p of this.flujo.getTracks()) {
+          try { p.stop(); } catch (_) { /* ya detenida */ }
+        }
+      }
+      this.flujo = null;
+    },
+
+    error(e) {
+      const nombre = e && e.name;
+      if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
+        ponerEstado('Permiso de cámara denegado', 'error');
+        mostrarAviso('Necesito permiso para usar la cámara. Actívalo en los ajustes del navegador para este sitio y toca Reintentar.', true);
+      } else if (nombre === 'NotFoundError' || nombre === 'OverconstrainedError') {
+        ponerEstado('Sin cámara', 'error');
+        mostrarAviso('No encontré ninguna cámara. Puedes analizar una foto.', true);
+      } else {
+        this.reconectar('No se pudo abrir la cámara');
+      }
+    },
+
+    async reconectar(motivo) {
+      if (estado.modo !== 'camara' || document.hidden) return;
+      const ms = espera(this.intentos++);
+      ponerEstado(`${motivo}. Reintentando…`, 'aviso');
+      await esperar(ms);
+      if (estado.modo === 'camara' && !document.hidden) this.iniciar();
+    },
+
+    activa() {
+      return !!(this.flujo && this.flujo.active && el.video.readyState >= 2 && el.video.videoWidth > 0);
+    },
+  };
+
+  // ---------------- Análisis ----------------
+  function prepararCuadro(fuente, anchoOriginal, altoOriginal) {
+    const factor = Math.min(1, LADO_MAX / Math.max(anchoOriginal, altoOriginal));
+    const ancho = Math.max(1, Math.round(anchoOriginal * factor));
+    const alto = Math.max(1, Math.round(altoOriginal * factor));
+    if (lienzoAnalisis.width !== ancho) lienzoAnalisis.width = ancho;
+    if (lienzoAnalisis.height !== alto) lienzoAnalisis.height = alto;
+    ctxAnalisis.drawImage(fuente, 0, 0, ancho, alto);
+    const img = ctxAnalisis.getImageData(0, 0, ancho, alto);
+    return { ancho, alto, factor, anchoOriginal, altoOriginal, pixeles: img.data.buffer };
+  }
+
+  function aplicarResultado(res, cuadro, estabilizar) {
+    if (!res || res.error) {
+      if (res && res.error && res.error !== 'aun-no-listo') console.warn('[análisis]', res.error);
+      return;
+    }
+    estado.fuente = cuadro;
+    estado.ultimas = res.monedas;
+    if (!res.calibrada && res.escala) estado.escalaPrevia = res.escala;
+    const conteo = C.contar(res.monedas);
+    actualizarConteos(estabilizar ? estabilizador.agregar(conteo) : conteo);
+    dibujar(res.monedas);
+    actualizarEstadoGeneral();
+  }
+
+  async function ciclo() {
+    try {
+      if (estado.modo === 'camara' && !estado.pausado && !document.hidden && camara.activa() && detector.listo) {
+        const cuadro = prepararCuadro(el.video, el.video.videoWidth, el.video.videoHeight);
+        const res = await detector.analizar({
+          ancho: cuadro.ancho, alto: cuadro.alto, pixeles: cuadro.pixeles,
+          escalaCalibrada: estado.escalaCalibrada, escalaPrevia: estado.escalaPrevia,
+        });
+        if (estado.modo === 'camara' && !estado.pausado) aplicarResultado(res, cuadro, true);
+      }
+    } catch (e) {
+      // Un cuadro malo nunca detiene el ciclo.
+      console.warn('[ciclo]', e);
+    } finally {
+      setTimeout(ciclo, INTERVALO_MS);
+    }
+  }
+
+  async function analizarFoto(img) {
+    const cuadro = prepararCuadro(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+    estado.fuente = cuadro;
+    dibujar([]);
+    if (!detector.listo) {
+      ponerEstado('Esperando al detector…', 'cargando');
+      return; // se reintenta solo cuando el detector avise que está listo
+    }
+    const res = await detector.analizar({
+      ancho: cuadro.ancho, alto: cuadro.alto, pixeles: cuadro.pixeles,
+      escalaCalibrada: estado.escalaCalibrada, escalaPrevia: null,
+    });
+    if (estado.modo === 'foto') aplicarResultado(res, cuadro, false);
+  }
+
+  function actualizarEstadoGeneral() {
+    if (!detector.listo) return;
+    if (estado.modo === 'foto') {
+      ponerEstado(estado.escalaCalibrada ? 'Foto · calibrada' : 'Foto · tamaño estimado', estado.escalaCalibrada ? 'ok' : 'aviso');
+    } else if (estado.pausado) {
+      ponerEstado('En pausa', 'aviso');
+    } else if (!camara.activa()) {
+      ponerEstado('Esperando cámara…', 'cargando');
+    } else if (estado.escalaCalibrada) {
+      ponerEstado('Calibrado (OK)', 'ok');
+    } else {
+      ponerEstado('Sin calibrar · estimando', 'aviso');
+    }
+  }
+
+  // ---------------- Modos ----------------
+  function volverACamara() {
+    estado.modo = 'camara';
+    estado.imagenFoto = null;
+    estado.fuente = null;
+    estabilizador.reiniciar();
+    el.video.hidden = false;
+    el.btnFoto.querySelector('span').textContent = 'Foto';
+    el.btnPausa.disabled = false;
+    el.btnCamara.disabled = false;
+    dibujar([]);
+    camara.iniciar();
+  }
+
+  function entrarModoFoto(img) {
+    estado.modo = 'foto';
+    estado.imagenFoto = img;
+    camara.detener();
+    el.video.hidden = true;
+    ocultarAviso();
+    el.btnFoto.querySelector('span').textContent = 'En vivo';
+    el.btnPausa.disabled = true;
+    el.btnCamara.disabled = true;
+    estado.totalMostrado = null;
+    analizarFoto(img);
+  }
+
+  function cargarFoto(archivo) {
+    if (!archivo || !archivo.type.startsWith('image/')) {
+      mostrarAviso('Ese archivo no es una imagen. Elige una foto JPG o PNG.', false);
+      return;
+    }
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      entrarModoFoto(img);
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      mostrarAviso('No pude abrir esa foto. Prueba con otra.', false);
+    };
+    img.src = url;
+  }
+
+  // ---------------- Calibración ----------------
+  let monedaParaCalibrar = null;
+
+  function construirOpcionesCalibrar() {
+    el.opciones.innerHTML = '';
+    for (const d of C.DENOMINACIONES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'boton';
+      b.textContent = d.nombre;
+      b.addEventListener('click', () => {
+        if (monedaParaCalibrar) {
+          estado.escalaCalibrada = (monedaParaCalibrar.radio * 2) / d.diametro;
+          guardarCalibracion(estado.escalaCalibrada);
+          estabilizador.reiniciar();
+        }
+        cerrarDialogo();
+        alternarCalibrar(false);
+        if (estado.modo === 'foto' && estado.imagenFoto) analizarFoto(estado.imagenFoto);
+        actualizarEstadoGeneral();
+      });
+      el.opciones.appendChild(b);
+    }
+  }
+
+  function cerrarDialogo() {
+    try { el.dialogo.close(); } catch (_) { el.dialogo.removeAttribute('open'); }
+  }
+
+  function alternarCalibrar(activar) {
+    estado.calibrando = activar;
+    el.btnCalibrar.setAttribute('aria-pressed', String(activar));
+    el.escenario.classList.toggle('calibrando', activar);
+    el.pista.hidden = !activar;
+  }
+
+  function monedaEn(clientX, clientY) {
+    const f = estado.fuente;
+    if (!f || !estado.ultimas.length) return null;
+    const r = el.capa.getBoundingClientRect();
+    const t = transformacion(f.anchoOriginal, f.altoOriginal, estado.modo === 'foto' ? 'contener' : 'cubrir');
+    const px = ((clientX - r.left - t.dx) / t.esc) * f.factor;
+    const py = ((clientY - r.top - t.dy) / t.esc) * f.factor;
+    let mejor = null;
+    for (const m of estado.ultimas) {
+      const d = Math.hypot(m.x - px, m.y - py);
+      if (d <= m.radio * 1.6 && (!mejor || d < mejor.d)) mejor = { m, d };
+    }
+    return mejor ? mejor.m : null;
+  }
+
+  // ---------------- Eventos ----------------
+  el.btnPausa.addEventListener('click', () => {
+    estado.pausado = !estado.pausado;
+    el.btnPausa.setAttribute('aria-pressed', String(estado.pausado));
+    el.btnPausa.querySelector('span').textContent = estado.pausado ? 'Reanudar' : 'Pausar';
+    if (estado.pausado) el.video.pause();
+    else el.video.play().catch(() => {});
+    actualizarEstadoGeneral();
+  });
+
+  el.btnCalibrar.addEventListener('click', () => alternarCalibrar(!estado.calibrando));
+
+  el.btnFoto.addEventListener('click', () => {
+    if (estado.modo === 'foto') volverACamara();
+    else el.inputFoto.click();
+  });
+  el.avisoFoto.addEventListener('click', () => el.inputFoto.click());
+  el.inputFoto.addEventListener('change', () => {
+    cargarFoto(el.inputFoto.files && el.inputFoto.files[0]);
+    el.inputFoto.value = '';
+  });
+
+  el.btnCamara.addEventListener('click', () => {
+    estado.camaraFrontal = !estado.camaraFrontal;
+    estabilizador.reiniciar();
+    camara.iniciar();
+  });
+
+  el.avisoReintentar.addEventListener('click', () => {
+    ocultarAviso();
+    if (!detector.worker) {
+      detector.reinicios = 0;
+      detector.iniciar();
+    }
+    if (estado.modo === 'camara') camara.iniciar();
+  });
+
+  el.capa.addEventListener('click', (ev) => {
+    if (camara.flujo && el.video.paused && !estado.pausado) el.video.play().catch(() => {});
+    if (!estado.calibrando) return;
+    const m = monedaEn(ev.clientX, ev.clientY);
+    if (!m) {
+      el.pista.textContent = 'No encontré una moneda ahí. Toca justo encima de una.';
+      return;
+    }
+    el.pista.textContent = 'Toca una moneda que conozcas para calibrar';
+    monedaParaCalibrar = m;
+    if (typeof el.dialogo.showModal === 'function') el.dialogo.showModal();
+    else el.dialogo.setAttribute('open', '');
+  });
+
+  el.btnQuitarCal.addEventListener('click', () => {
+    estado.escalaCalibrada = null;
+    guardarCalibracion(null);
+    estabilizador.reiniciar();
+    cerrarDialogo();
+    alternarCalibrar(false);
+    if (estado.modo === 'foto' && estado.imagenFoto) analizarFoto(estado.imagenFoto);
+    actualizarEstadoGeneral();
+  });
+
+  // Al salir de la app se libera la cámara (batería y privacidad); al volver, se reabre.
+  document.addEventListener('visibilitychange', () => {
+    if (estado.modo !== 'camara') return;
+    if (document.hidden) camara.detener();
+    else camara.iniciar();
+  });
+
+  window.addEventListener('resize', () => dibujar(estado.ultimas));
+
+  // Último recurso: un error no previsto se registra y la app sigue.
+  window.addEventListener('error', (e) => console.warn('[global]', e.message));
+  window.addEventListener('unhandledrejection', (e) => console.warn('[promesa]', e.reason));
+
+  // ---------------- Arranque ----------------
+  construirChips();
+  construirOpcionesCalibrar();
+  actualizarConteos(C.contar([]));
+  estado.totalMostrado = null;
+  detector.iniciar();
+  camara.iniciar();
+  ciclo();
+
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('[sw]', e));
+  }
+
+  // Para pruebas automáticas.
+  window.__contador = { estado, detector, camara, cargarFoto };
+})();

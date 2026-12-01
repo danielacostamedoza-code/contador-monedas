@@ -1,0 +1,159 @@
+:root {
+  --fondo: #0f1115;
+  --superficie: #181b22;
+  --borde: #2a2f3a;
+  --texto: #f2f4f8;
+  --texto-suave: #a6adbb;
+  --acento: #f2c14e;        /* dorado de las monedas */
+  --ok: #3ecf8e;
+  --alerta: #f5a524;
+  --error: #f16063;
+  --radio: 12px;
+  --toque: 56px;            /* objetivo táctil cómodo (mín. 44px) */
+  --seguro-abajo: env(safe-area-inset-bottom, 0px);
+  --seguro-arriba: env(safe-area-inset-top, 0px);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--fondo);
+  color: var(--texto);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.saltar {
+  position: absolute; left: -9999px; top: 0;
+  background: var(--acento); color: #000; padding: 8px 12px; z-index: 10;
+}
+.saltar:focus { left: 8px; top: 8px; }
+
+/* ---------- Total ---------- */
+.barra-total {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(12px + var(--seguro-arriba)) 16px 12px;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borde);
+}
+.total-bloque { display: grid; min-width: 0; }
+.total-etiqueta { font-size: 13px; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .06em; }
+.total-valor {
+  font-size: clamp(32px, 9vw, 48px); font-weight: 700; line-height: 1.1;
+  color: var(--acento); font-variant-numeric: tabular-nums;
+}
+.total-sub { font-size: 14px; color: var(--texto-suave); }
+
+.estado {
+  flex-shrink: 0; max-width: 50%;
+  font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 999px;
+  border: 1px solid currentColor; text-align: center;
+}
+.estado[data-tipo="ok"] { color: var(--ok); }
+.estado[data-tipo="aviso"] { color: var(--alerta); }
+.estado[data-tipo="error"] { color: var(--error); }
+.estado[data-tipo="cargando"] { color: var(--texto-suave); }
+
+/* ---------- Cámara ---------- */
+.escenario { position: relative; overflow: hidden; background: #000; min-height: 0; }
+#video, #capa { position: absolute; inset: 0; width: 100%; height: 100%; }
+#video { object-fit: cover; }
+#capa { touch-action: manipulation; }
+.escenario.calibrando #capa { cursor: crosshair; }
+
+.aviso {
+  position: absolute; inset: 0; display: grid; place-content: center; gap: 16px;
+  padding: 24px; text-align: center; background: rgba(15, 17, 21, .92);
+}
+.aviso[hidden] { display: none; }
+.aviso p { margin: 0; max-width: 34ch; font-size: 17px; }
+.aviso-acciones { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+
+.cambio, .pista {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  margin: 0; padding: 8px 14px; border-radius: 999px;
+  background: rgba(0, 0, 0, .7); font-size: 14px; white-space: nowrap; max-width: calc(100% - 32px);
+  overflow: hidden; text-overflow: ellipsis;
+}
+.cambio { bottom: 12px; color: var(--acento); }
+.cambio:empty { display: none; }
+.pista { top: 12px; color: var(--texto); border: 1px solid var(--acento); }
+.pista[hidden] { display: none; }
+
+/* ---------- Conteos ---------- */
+.conteos { background: var(--superficie); border-top: 1px solid var(--borde); }
+.lista-conteos {
+  list-style: none; margin: 0; padding: 10px 16px;
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+}
+.lista-conteos::-webkit-scrollbar { display: none; }
+.chip {
+  flex: 0 0 auto; display: flex; align-items: baseline; gap: 6px;
+  padding: 6px 12px; border-radius: 999px; border: 1px solid var(--borde);
+  color: var(--texto-suave); font-variant-numeric: tabular-nums;
+}
+.chip strong { font-size: 18px; color: var(--texto); }
+.chip.activo { border-color: var(--acento); color: var(--texto); }
+.chip.activo strong { color: var(--acento); }
+
+/* ---------- Controles ---------- */
+.controles {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+  padding: 8px 8px calc(8px + var(--seguro-abajo));
+  background: var(--superficie); border-top: 1px solid var(--borde);
+}
+.control {
+  min-height: var(--toque); display: grid; justify-items: center; align-content: center; gap: 2px;
+  background: transparent; color: var(--texto); border: 0; border-radius: var(--radio);
+  font: inherit; font-size: 13px; cursor: pointer; min-width: 0;
+  transition: background-color .15s ease;
+}
+.control span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.control svg { width: 24px; height: 24px; fill: currentColor; }
+.control:hover { background: #222632; }
+.control[aria-pressed="true"] { color: var(--acento); background: #2a2616; }
+.control:disabled { opacity: .4; cursor: not-allowed; }
+
+.boton {
+  min-height: 48px; padding: 0 18px; border-radius: var(--radio);
+  border: 1px solid var(--borde); background: var(--superficie); color: var(--texto);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.boton-primario { background: var(--acento); border-color: var(--acento); color: #1a1405; }
+
+:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+
+/* ---------- Hoja de calibración ---------- */
+.hoja {
+  width: min(480px, 100%); margin: auto auto 0; padding: 20px 16px calc(16px + var(--seguro-abajo));
+  border: 1px solid var(--borde); border-radius: 16px 16px 0 0;
+  background: var(--superficie); color: var(--texto);
+}
+.hoja::backdrop { background: rgba(0, 0, 0, .6); }
+.hoja h2 { margin: 0 0 4px; font-size: 20px; }
+.hoja-ayuda { margin: 0 0 16px; color: var(--texto-suave); font-size: 14px; }
+.opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+.opciones .boton { font-size: 18px; }
+.hoja-acciones { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+
+.aviso-fijo { padding: 16px; text-align: center; }
+
+/* Pantallas grandes: la vista de cámara queda centrada y los controles no se estiran. */
+@media (min-width: 900px) {
+  .controles { grid-template-columns: repeat(4, 140px); justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="description" content="Cuenta monedas mexicanas en tiempo real con la cámara del celular.">
+  <title>Contador de monedas</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icono.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <a class="saltar" href="#controles">Ir a los controles</a>
+
+  <header class="barra-total">
+    <div class="total-bloque">
+      <span class="total-etiqueta">Total</span>
+      <output id="total" class="total-valor" aria-live="polite" aria-atomic="true">$0.00</output>
+      <span id="num-monedas" class="total-sub">0 monedas</span>
+    </div>
+    <span id="estado" class="estado" data-tipo="cargando" role="status">Iniciando…</span>
+  </header>
+
+  <main class="escenario" id="escenario">
+    <video id="video" playsinline muted autoplay aria-label="Vista de la cámara"></video>
+    <canvas id="capa" aria-hidden="true"></canvas>
+
+    <div id="aviso" class="aviso" hidden>
+      <p id="aviso-texto"></p>
+      <div class="aviso-acciones">
+        <button id="aviso-reintentar" class="boton boton-primario" type="button">Reintentar</button>
+        <button id="aviso-foto" class="boton" type="button">Analizar una foto</button>
+      </div>
+    </div>
+
+    <p id="cambio" class="cambio" aria-live="polite"></p>
+    <p id="pista-calibrar" class="pista" hidden>Toca una moneda que conozcas para calibrar</p>
+  </main>
+
+  <section class="conteos" aria-label="Monedas por denominación">
+    <ul id="lista-conteos" class="lista-conteos"></ul>
+  </section>
+
+  <nav id="controles" class="controles" aria-label="Controles">
+    <button id="btn-pausa" class="control" type="button" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>
+      <span>Pausar</span>
+    </button>
+    <button id="btn-calibrar" class="control" type="button" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2"/></svg>
+      <span>Calibrar</span>
+    </button>
+    <button id="btn-foto" class="control" type="button">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 16l5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <span>Foto</span>
+    </button>
+    <button id="btn-camara" class="control" type="button">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <span>Cámara</span>
+    </button>
+    <input id="input-foto" type="file" accept="image/*" hidden>
+  </nav>
+
+  <dialog id="dialogo-calibrar" class="hoja" aria-labelledby="titulo-calibrar">
+    <form method="dialog">
+      <h2 id="titulo-calibrar">¿Qué moneda tocaste?</h2>
+      <p class="hoja-ayuda">Con esto la app conoce el tamaño real de las monedas a esta distancia.</p>
+      <div id="opciones-calibrar" class="opciones"></div>
+      <div class="hoja-acciones">
+        <button id="btn-quitar-calibracion" class="boton" type="button">Quitar calibración</button>
+        <button class="boton" value="cancelar">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript><p class="aviso-fijo">Esta app necesita JavaScript activado.</p></noscript>
+
+  <script src="js/clasificador.js"></script>
+  <script src="js/estabilizador.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
