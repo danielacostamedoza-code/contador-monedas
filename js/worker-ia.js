@@ -9,7 +9,7 @@
 const MODELO = '../modelo/monedas.onnx';
 const CLASES = ['1', '2', '5', '10'];   // mismo orden que en el entrenamiento
 const LADO = 512;                        // tamaño de entrada del modelo
-const CONF_MIN = 0.35;
+const CONF_MIN = 0.3;
 const IOU_NMS = 0.45;
 
 let sesion = null;

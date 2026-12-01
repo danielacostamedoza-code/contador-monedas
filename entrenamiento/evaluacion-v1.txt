@@ -1,0 +1,18 @@
+lote1/foto01.jpg             real $ 31  modelo $ 22      {'2': 3, '10': 1, '1': 1, '5': 1}
+lote1/foto02.jpg             real $ 31  modelo $  4      {'1': 2, '2': 1}
+lote1/foto03.jpg             real $ 31  modelo $ 16      {'2': 2, '1': 2, '10': 1}
+lote1/foto04.jpg             real $ 31  modelo $  1      {'1': 1}
+lote1/foto05.jpg             real $ 31  modelo $ 10      {'10': 1}
+lote1/foto06.jpg             real $ 31  modelo $ 23      {'1': 3, '2': 5, '10': 1}
+lote1/foto09.jpg             real $ 31  modelo $  0      {}
+lote1/foto10.jpg             real $ 31  modelo $ 12      {'2': 1, '10': 1}
+lote1/foto11.jpg             real $ 31  modelo $ 10      {'10': 1}
+lote1/foto12.jpg             real $ 31  modelo $  0      {}
+lote1/foto13.jpg             real $ 31  modelo $  1      {'1': 1}
+lote1/foto14.jpg             real $ 31  modelo $  0      {}
+lote3/a01.jpg                real $ 36  modelo $ 40      {'5': 3, '10': 2, '1': 1, '2': 2}
+lote3/b01.jpg                real $ 36  modelo $ 44      {'10': 2, '5': 4, '2': 1, '1': 2}
+lote3/b02.jpg                real $ 36  modelo $ 36  OK  {'10': 2, '2': 2, '5': 2, '1': 2}
+foto-ejemplo.png             real $ 23  modelo $ 24      {'10': 1, '2': 2, '5': 2}
+
+Totales exactos: 1/16   Monedas bien clasificadas: 50/125 (40 %)
