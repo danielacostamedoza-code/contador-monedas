@@ -2,7 +2,7 @@
  * Service worker: guarda la app y OpenCV en el celular para que funcione sin internet
  * y cargue al instante. Estrategia: primero caché, y en segundo plano se actualiza.
  */
-const VERSION = 'contador-v1';
+const VERSION = 'contador-v2';
 const ARCHIVOS = [
   './',
   'index.html',
@@ -11,6 +11,11 @@ const ARCHIVOS = [
   'js/clasificador.js',
   'js/estabilizador.js',
   'js/worker-detector.js',
+  'js/worker-ia.js',
+  'vendor/ort/ort.wasm.min.js',
+  'vendor/ort/ort-wasm-simd-threaded.mjs',
+  'vendor/ort/ort-wasm-simd-threaded.wasm',
+  'modelo/monedas.onnx',
   'vendor/opencv.js',
   'manifest.webmanifest',
   'icons/icono.svg',

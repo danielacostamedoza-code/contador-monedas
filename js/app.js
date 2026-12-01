@@ -10,7 +10,7 @@
   const C = Clasificador;
   const LADO_MAX = 640;          // resolución de análisis (equilibrio velocidad/precisión)
   const INTERVALO_MS = 180;      // ~5 análisis por segundo
-  const LIMITE_RESPUESTA_MS = 6000;
+  const LIMITE_RESPUESTA_MS = 10000;
   const MAX_REINICIOS_WORKER = 5;
   const CLAVE_CALIBRACION = 'contador-monedas:escala';
 
@@ -192,14 +192,22 @@
     pendiente: null,        // { id, inicio, resolver }
     siguienteId: 1,
     reinicios: 0,
+    // Redundancia: primero la IA; si no carga (sin WebAssembly, sin modelo, poca memoria),
+    // se cambia sola al modo de respaldo con OpenCV, que no depende del modelo.
+    modos: [
+      { id: 'ia', ruta: 'js/worker-ia.js', nombre: 'IA' },
+      { id: 'clasico', ruta: 'js/worker-detector.js', nombre: 'Respaldo' },
+    ],
+    indiceModo: 0,
+    get modo() { return this.modos[this.indiceModo]; },
 
     iniciar() {
       this.detener();
       this.listo = false;
       this.inicioCarga = performance.now();
-      ponerEstado('Cargando detector…', 'cargando');
+      ponerEstado(this.modo.id === 'ia' ? 'Cargando IA…' : 'Cargando modo de respaldo…', 'cargando');
       try {
-        this.worker = new Worker('js/worker-detector.js');
+        this.worker = new Worker(this.modo.ruta);
       } catch (e) {
         return this.fallo('No se pudo iniciar el detector: ' + e.message);
       }
@@ -240,6 +248,14 @@
       console.warn('[detector]', motivo);
       this.detener();
       this.listo = false;
+      // La IA tiene 2 oportunidades; después se pasa al modo de respaldo sin molestar al usuario.
+      if (this.modo.id === 'ia' && this.reinicios >= 1 && this.indiceModo < this.modos.length - 1) {
+        this.indiceModo++;
+        this.reinicios = 0;
+        ponerEstado('IA no disponible · usando respaldo', 'aviso');
+        await esperar(300);
+        return this.iniciar();
+      }
       if (this.reinicios >= MAX_REINICIOS_WORKER) {
         ponerEstado('Detector sin respuesta', 'error');
         mostrarAviso('El detector no logró iniciar. Revisa tu conexión y vuelve a intentarlo.', true);
@@ -429,12 +445,16 @@
 
   function actualizarEstadoGeneral() {
     if (!detector.listo) return;
+    const ia = detector.modo.id === 'ia';
     if (estado.modo === 'foto') {
-      ponerEstado(estado.escalaCalibrada ? 'Foto · calibrada' : 'Foto · tamaño estimado', estado.escalaCalibrada ? 'ok' : 'aviso');
+      if (ia) ponerEstado('Foto · IA', 'ok');
+      else ponerEstado(estado.escalaCalibrada ? 'Foto · calibrada' : 'Foto · tamaño estimado', estado.escalaCalibrada ? 'ok' : 'aviso');
     } else if (estado.pausado) {
       ponerEstado('En pausa', 'aviso');
     } else if (!camara.activa()) {
       ponerEstado('Esperando cámara…', 'cargando');
+    } else if (ia) {
+      ponerEstado('IA activa', 'ok');
     } else if (estado.escalaCalibrada) {
       ponerEstado('Calibrado (OK)', 'ok');
     } else {
