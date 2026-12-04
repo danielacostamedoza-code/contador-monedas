@@ -2,6 +2,11 @@
 
 Web app que cuenta monedas mexicanas (10¢, 50¢, $1, $2, $5, $10, $20) en tiempo real con la cámara del celular y muestra el importe total. Proyecto escolar.
 
+**Abrir la app:** https://danielacostamedoza-code.github.io/contador-monedas/ (celular)  
+**Vista para la laptop:** https://danielacostamedoza-code.github.io/contador-monedas/visor.html
+
+Modelo v2 (YOLO11n, $1/$2/$5/$10): 96 % de monedas bien clasificadas (51 de 53) en fotos que no vio al entrenar.
+
 ## Estado
 - **Modo de respaldo (listo):** detección clásica con OpenCV.js. Busca círculos, distingue la familia de cada moneda por su color (anillo dorado o plateado) y la denominación por su tamaño. El tamaño se estima solo o se calibra tocando una moneda conocida.
 - **Modo IA (en camino):** detector YOLO entrenado con fotos propias. Reconoce cada moneda por su diseño, así que funciona aunque estén a distintas alturas.
