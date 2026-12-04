@@ -9,7 +9,9 @@
 const MODELO = '../modelo/monedas.onnx';
 const CLASES = ['1', '2', '5', '10'];   // mismo orden que en el entrenamiento
 const LADO = 512;                        // tamaño de entrada del modelo
-const CONF_MIN = 0.3;
+const CONF_MIN = 0.5;                    // más alto = menos objetos confundidos con monedas
+const PROPORCION_MAX = 1.6;              // una moneda (aun inclinada) es casi tan ancha como alta
+const TAM_REL_MIN = 0.5, TAM_REL_MAX = 2.0; // tamaño permitido respecto a la mediana de la escena
 const IOU_NMS = 0.45;
 
 let sesion = null;
@@ -107,9 +109,24 @@ function decodificar(salida, prep, ancho, alto) {
     if (elegidas.every((e) => iou(e, c) < IOU_NMS)) elegidas.push(c);
     if (elegidas.length >= 200) break;
   }
-  return elegidas
-    .filter((c) => c.cx >= 0 && c.cy >= 0 && c.cx <= ancho && c.cy <= alto)
+  const dentro = elegidas.filter((c) => c.cx >= 0 && c.cy >= 0 && c.cx <= ancho && c.cy <= alto &&
+    Math.max(c.w, c.h) / Math.max(1e-6, Math.min(c.w, c.h)) <= PROPORCION_MAX);
+  return filtrarPorTamano(dentro)
     .map((c) => ({ x: c.cx, y: c.cy, radio: (c.w + c.h) / 4, id: CLASES[c.clase], confianza: c.conf }));
+}
+
+/**
+ * Las monedas de una misma escena miden parecido (de 21 a 28 mm). Una detección mucho más
+ * grande o más chica que la mediana casi siempre es otro objeto redondo y se descarta.
+ */
+function filtrarPorTamano(cajas) {
+  if (cajas.length < 3) return cajas;
+  const tams = cajas.map((c) => (c.w + c.h) / 2).sort((a, b) => a - b);
+  const mediana = tams[Math.floor(tams.length / 2)];
+  return cajas.filter((c) => {
+    const rel = (c.w + c.h) / 2 / mediana;
+    return rel >= TAM_REL_MIN && rel <= TAM_REL_MAX;
+  });
 }
 
 self.onmessage = async (ev) => {

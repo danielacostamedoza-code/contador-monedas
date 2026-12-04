@@ -416,6 +416,14 @@
     actualizarEstadoGeneral();
   }
 
+  // Ritmo adaptable: en celulares lentos el análisis tarda más, así que se descansa al menos
+  // lo mismo que tardó. Así el procesador nunca va al 100 % y la imagen de la cámara no se traba.
+  const ritmo = {
+    promedio: 0,
+    registrar(ms) { this.promedio = this.promedio ? this.promedio * 0.8 + ms * 0.2 : ms; },
+    pausa() { return Math.min(1500, Math.max(INTERVALO_MS, this.promedio)); },
+  };
+
   async function ciclo() {
     try {
       if (estado.modo === 'camara' && !estado.pausado && !document.hidden && camara.activa() && detector.listo) {
@@ -424,13 +432,14 @@
           ancho: cuadro.ancho, alto: cuadro.alto, pixeles: cuadro.pixeles,
           escalaCalibrada: estado.escalaCalibrada, escalaPrevia: estado.escalaPrevia,
         });
+        if (res && typeof res.ms === 'number') ritmo.registrar(res.ms);
         if (estado.modo === 'camara' && !estado.pausado) aplicarResultado(res, cuadro, true);
       }
     } catch (e) {
       // Un cuadro malo nunca detiene el ciclo.
       console.warn('[ciclo]', e);
     } finally {
-      setTimeout(ciclo, INTERVALO_MS);
+      setTimeout(ciclo, ritmo.pausa());
     }
   }
 

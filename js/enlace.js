@@ -25,6 +25,21 @@
   }
 
   /** Emisor (celular). */
+  /** Limita bitrate y cuadros por segundo del video enviado (si el navegador lo permite). */
+  function limitarVideo(pc) {
+    if (!pc || typeof pc.getSenders !== 'function') return;
+    for (const emisor of pc.getSenders()) {
+      if (!emisor.track || emisor.track.kind !== 'video' || !emisor.getParameters) continue;
+      try {
+        const p = emisor.getParameters();
+        if (!p.encodings || !p.encodings.length) continue;   // aún no negociado; se reintenta luego
+        p.encodings[0].maxBitrate = 900000;
+        p.encodings[0].maxFramerate = 15;
+        emisor.setParameters(p).catch(() => { /* no soportado: se queda como estaba */ });
+      } catch (_) { /* no soportado */ }
+    }
+  }
+
   class Emisor {
     constructor({ alCambiarEstado }) {
       this.alCambiarEstado = alCambiarEstado || (() => {});
@@ -90,6 +105,9 @@
         this.llamadas.add(llamada);
         llamada.on('close', () => this.llamadas.delete(llamada));
         llamada.on('error', () => this.llamadas.delete(llamada));
+        // Video más ligero para la laptop: así el celular tiene procesador libre para detectar.
+        const aligerar = () => limitarVideo(llamada.peerConnection);
+        aligerar(); setTimeout(aligerar, 1500); setTimeout(aligerar, 5000);
       } catch (e) {
         console.warn('[enlace] no se pudo mandar el video', e);
       }
