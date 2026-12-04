@@ -23,6 +23,8 @@
     btnPausa: $('btn-pausa'), btnCalibrar: $('btn-calibrar'), btnFoto: $('btn-foto'), btnCamara: $('btn-camara'),
     inputFoto: $('input-foto'), dialogo: $('dialogo-calibrar'), opciones: $('opciones-calibrar'),
     btnQuitarCal: $('btn-quitar-calibracion'),
+    btnLaptop: $('btn-laptop'), dialogoLaptop: $('dialogo-laptop'), codigoLaptop: $('codigo-laptop'),
+    estadoLaptop: $('estado-laptop'), urlVisor: $('url-visor'), btnDetenerLaptop: $('btn-detener-laptop'),
   };
 
   const estado = {
@@ -337,6 +339,7 @@
 
       this.intentos = 0;
       el.video.srcObject = this.flujo;
+      if (enlace.emisor && enlace.emisor.activo) enlace.emisor.cambiarFlujo(this.flujo);
       for (const pista of this.flujo.getVideoTracks()) {
         pista.addEventListener('ended', () => this.reconectar('La cámara se desconectó'));
       }
@@ -405,7 +408,9 @@
     estado.ultimas = res.monedas;
     if (!res.calibrada && res.escala) estado.escalaPrevia = res.escala;
     const conteo = C.contar(res.monedas);
-    actualizarConteos(estabilizar ? estabilizador.agregar(conteo) : conteo);
+    const mostrado = estabilizar ? estabilizador.agregar(conteo) : conteo;
+    actualizarConteos(mostrado);
+    enlace.enviar(res.monedas, mostrado, cuadro);
     dibujar(res.monedas);
     actualizarEstadoGeneral();
   }
@@ -609,6 +614,59 @@
     else el.dialogo.setAttribute('open', '');
   });
 
+  // ---------------- Vista en la laptop ----------------
+  const enlace = {
+    emisor: null,
+    ultimoEnvio: 0,
+    enviar(monedas, conteo, cuadro) {
+      if (!this.emisor || !this.emisor.activo || !this.emisor.conexiones.size) return;
+      const ahora = performance.now();
+      if (ahora - this.ultimoEnvio < 150) return;   // ~6 por segundo es suficiente
+      this.ultimoEnvio = ahora;
+      // Coordenadas normalizadas (0..1) respecto al cuadro original: la laptop las dibuja sobre el video.
+      const W = cuadro.anchoOriginal, H = cuadro.altoOriginal, f = cuadro.factor;
+      this.emisor.enviar({
+        tipo: 'resultado',
+        total: C.totalDe(conteo),
+        conteo,
+        estado: el.estado.textContent,
+        modo: detector.modo.id,
+        monedas: monedas.map((m) => ({ x: m.x / f / W, y: m.y / f / H, r: m.radio / f / Math.max(W, H), id: m.id, c: Math.round(m.confianza * 100) / 100 })),
+        proporcion: W / H,
+      });
+    },
+    alCambiarEstado(tipo, dato) {
+      el.btnLaptop.setAttribute('aria-pressed', String(tipo !== 'apagado' && tipo !== 'error'));
+      if (tipo === 'esperando' || tipo === 'conectando') {
+        el.codigoLaptop.textContent = dato;
+        el.estadoLaptop.textContent = tipo === 'esperando' ? 'Esperando a la laptop…' : 'Conectando con el servidor…';
+      } else if (tipo === 'conectado') {
+        el.estadoLaptop.textContent = dato === 1 ? '✓ Laptop conectada' : `✓ ${dato} pantallas conectadas`;
+      } else if (tipo === 'reintentando' || tipo === 'error') {
+        el.estadoLaptop.textContent = dato;
+      } else if (tipo === 'apagado') {
+        el.codigoLaptop.textContent = '····';
+        el.estadoLaptop.textContent = 'Transmisión detenida.';
+      }
+    },
+  };
+
+  el.urlVisor.textContent = new URL('visor.html', location.href).href.replace(/^https?:\/\//, '');
+  el.btnLaptop.addEventListener('click', () => {
+    if (!window.Enlace) {
+      mostrarAviso('El enlace con la laptop no está disponible. Revisa tu conexión a internet y recarga la página.', false);
+      return;
+    }
+    if (!enlace.emisor) enlace.emisor = new window.Enlace.Emisor({ alCambiarEstado: (t, d) => enlace.alCambiarEstado(t, d) });
+    if (!enlace.emisor.activo) enlace.emisor.iniciar(camara.flujo);
+    if (typeof el.dialogoLaptop.showModal === 'function') el.dialogoLaptop.showModal();
+    else el.dialogoLaptop.setAttribute('open', '');
+  });
+  el.btnDetenerLaptop.addEventListener('click', () => {
+    if (enlace.emisor) enlace.emisor.detener();
+    try { el.dialogoLaptop.close(); } catch (_) { el.dialogoLaptop.removeAttribute('open'); }
+  });
+
   el.btnQuitarCal.addEventListener('click', () => {
     estado.escalaCalibrada = null;
     guardarCalibracion(null);
@@ -646,5 +704,5 @@
   }
 
   // Para pruebas automáticas.
-  window.__contador = { estado, detector, camara, cargarFoto };
+  window.__contador = { estado, detector, camara, cargarFoto, enlace };
 })();

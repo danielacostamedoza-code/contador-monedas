@@ -109,7 +109,7 @@ body {
 
 /* ---------- Controles ---------- */
 .controles {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
   padding: 8px 8px calc(8px + var(--seguro-abajo));
   background: var(--superficie); border-top: 1px solid var(--borde);
 }
@@ -151,9 +151,14 @@ body {
 
 /* Pantallas grandes: la vista de cámara queda centrada y los controles no se estiran. */
 @media (min-width: 900px) {
-  .controles { grid-template-columns: repeat(4, 140px); justify-content: center; }
+  .controles { grid-template-columns: repeat(5, 130px); justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
+}
+
+.codigo {
+  margin: 8px 0; text-align: center; font-size: 48px; font-weight: 700; letter-spacing: .2em;
+  color: var(--acento); font-variant-numeric: tabular-nums;
 }

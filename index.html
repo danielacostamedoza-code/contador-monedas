@@ -59,6 +59,10 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
       <span>Cámara</span>
     </button>
+    <button id="btn-laptop" class="control" type="button" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 6h14v9H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 18h18" stroke="currentColor" stroke-width="2"/></svg>
+      <span>Laptop</span>
+    </button>
     <input id="input-foto" type="file" accept="image/*" hidden>
   </nav>
 
@@ -74,10 +78,25 @@
     </form>
   </dialog>
 
+  <dialog id="dialogo-laptop" class="hoja" aria-labelledby="titulo-laptop">
+    <form method="dialog">
+      <h2 id="titulo-laptop">Ver en la laptop</h2>
+      <p class="hoja-ayuda">En la laptop abre <strong id="url-visor"></strong> y escribe este código:</p>
+      <p id="codigo-laptop" class="codigo" aria-live="polite">····</p>
+      <p id="estado-laptop" class="hoja-ayuda" aria-live="polite">Preparando…</p>
+      <div class="hoja-acciones">
+        <button id="btn-detener-laptop" class="boton" type="button">Dejar de transmitir</button>
+        <button class="boton boton-primario" value="cerrar">Listo</button>
+      </div>
+    </form>
+  </dialog>
+
   <noscript><p class="aviso-fijo">Esta app necesita JavaScript activado.</p></noscript>
 
   <script src="js/clasificador.js"></script>
   <script src="js/estabilizador.js"></script>
+  <script src="vendor/peerjs.min.js" defer></script>
+  <script src="js/enlace.js" defer></script>
   <script src="js/app.js"></script>
 </body>
 </html>

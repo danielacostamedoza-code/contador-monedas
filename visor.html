@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="description" content="Pantalla de la laptop: ve en vivo la cámara del celular, el conteo y el total.">
+  <title>Visor de monedas</title>
+  <link rel="icon" href="icons/icono.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/estilos.css">
+  <link rel="stylesheet" href="css/visor.css">
+</head>
+<body class="visor">
+  <main class="visor-escena">
+    <div class="visor-video" id="contenedor">
+      <video id="video" playsinline muted autoplay aria-label="Cámara del celular"></video>
+      <canvas id="capa" aria-hidden="true"></canvas>
+      <div id="sin-video" class="visor-vacio">
+        <p>Aquí aparecerá la cámara del celular.</p>
+      </div>
+    </div>
+  </main>
+
+  <aside class="visor-panel">
+    <section id="panel-conectar" class="tarjeta" aria-labelledby="t-conectar">
+      <h1 id="t-conectar">Conectar con el celular</h1>
+      <p class="hoja-ayuda">En el celular abre la app, toca <strong>Laptop</strong> y escribe aquí el código que aparece.</p>
+      <form id="form-codigo" class="form-codigo" novalidate>
+        <label for="codigo">Código de 4 dígitos</label>
+        <div class="fila">
+          <input id="codigo" name="codigo" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="1234" required>
+          <button class="boton boton-primario" type="submit">Conectar</button>
+        </div>
+        <p id="error-codigo" class="error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section id="panel-resultado" class="tarjeta" hidden aria-labelledby="t-total">
+      <div class="total-bloque">
+        <span id="t-total" class="total-etiqueta">Total</span>
+        <output id="total" class="total-valor grande" aria-live="polite" aria-atomic="true">$0.00</output>
+        <span id="num-monedas" class="total-sub">0 monedas</span>
+      </div>
+      <ul id="lista-conteos" class="lista-conteos vertical" aria-label="Monedas por denominación"></ul>
+      <p id="cambio" class="cambio-visor" aria-live="polite"></p>
+    </section>
+
+    <section class="tarjeta estado-tarjeta">
+      <span id="estado" class="estado" data-tipo="cargando" role="status">Sin conectar</span>
+      <span id="modo" class="total-sub"></span>
+      <button id="btn-desconectar" class="boton" type="button" hidden>Desconectar</button>
+    </section>
+  </aside>
+
+  <script src="js/clasificador.js"></script>
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="js/enlace.js"></script>
+  <script src="js/visor.js"></script>
+</body>
+</html>
