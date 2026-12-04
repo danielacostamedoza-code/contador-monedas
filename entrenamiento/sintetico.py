@@ -9,6 +9,7 @@ RAIZ = '/home/user/entrenamiento'
 CLASES = ['1', '2', '5', '10']                      # orden de clases del modelo
 DIAMETRO_MM = {'1': 21.0, '2': 23.0, '5': 25.5, '10': 28.0}
 TAM = int(os.environ.get('TAM', 512))
+SALIDA = os.environ.get('SALIDA', 'datos')
 rng = random.Random(42)
 np.random.seed(42)
 
@@ -95,7 +96,7 @@ def pegar(lienzo, rgb, alfa, x, y):
 def escena(recortes, fondos):
     lienzo = recorte_fondo(fondos)
     n = rng.randint(1, 14)
-    px_mm = rng.uniform(1.6, 6.0) * TAM / 640        # distancia de la cámara
+    px_mm = rng.uniform(1.1, 5.0) * TAM / 640        # distancia de la cámara
     cajas, etiquetas = [], []
     sombra = np.zeros((TAM, TAM), np.float32)
     colocadas = []
@@ -131,14 +132,18 @@ def escena(recortes, fondos):
     # Efectos de cámara sobre toda la escena
     g = np.linspace(rng.uniform(0.75, 1.0), rng.uniform(1.0, 1.25), TAM)
     lienzo *= (g[:, None, None] if rng.random() < 0.5 else g[None, :, None])
-    if rng.random() < 0.3:
-        lienzo = cv2.GaussianBlur(lienzo, (0, 0), rng.uniform(0.6, 1.8))
+    if rng.random() < 0.5:                     # cámara de celular + WhatsApp: se pierde detalle
+        f = rng.uniform(0.3, 0.7)
+        chico = cv2.resize(lienzo, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        lienzo = cv2.resize(chico, (TAM, TAM), interpolation=cv2.INTER_LINEAR)
+    if rng.random() < 0.4:
+        lienzo = cv2.GaussianBlur(lienzo, (0, 0), rng.uniform(0.6, 2.2))
     if rng.random() < 0.15:                    # foto movida
         k = rng.randint(3, 9); ker = np.zeros((k, k), np.float32); ker[k // 2] = 1 / k
         lienzo = cv2.filter2D(lienzo, -1, cv2.warpAffine(ker, cv2.getRotationMatrix2D((k / 2, k / 2), rng.uniform(0, 180), 1), (k, k)))
     lienzo += np.random.normal(0, rng.uniform(0, 6), lienzo.shape)
     im = np.clip(lienzo, 0, 255).astype(np.uint8)
-    calidad = rng.randint(55, 95)
+    calidad = rng.randint(35, 90)
     im = cv2.imdecode(cv2.imencode('.jpg', im, [cv2.IMWRITE_JPEG_QUALITY, calidad])[1], cv2.IMREAD_COLOR)
     return im, cajas
 
@@ -149,15 +154,15 @@ def main(n_train, n_val):
     # Validación con recortes distintos a los de entrenamiento no es posible con tan pocos:
     # se usa una separación por foto de origen para no medir sobre lo mismo que se entrenó.
     for parte, n in (('train', n_train), ('val', n_val)):
-        os.makedirs(f'{RAIZ}/datos/images/{parte}', exist_ok=True)
-        os.makedirs(f'{RAIZ}/datos/labels/{parte}', exist_ok=True)
+        os.makedirs(f'{RAIZ}/{SALIDA}/images/{parte}', exist_ok=True)
+        os.makedirs(f'{RAIZ}/{SALIDA}/labels/{parte}', exist_ok=True)
         for i in range(n):
             im, cajas = escena(recortes, fondos)
-            cv2.imwrite(f'{RAIZ}/datos/images/{parte}/{i:05d}.jpg', im)
-            with open(f'{RAIZ}/datos/labels/{parte}/{i:05d}.txt', 'w') as f:
+            cv2.imwrite(f'{RAIZ}/{SALIDA}/images/{parte}/{i:05d}.jpg', im)
+            with open(f'{RAIZ}/{SALIDA}/labels/{parte}/{i:05d}.txt', 'w') as f:
                 for c in cajas: f.write('%d %.6f %.6f %.6f %.6f\n' % c)
-    with open(f'{RAIZ}/datos/monedas.yaml', 'w') as f:
-        f.write(f"path: {RAIZ}/datos\ntrain: images/train\nval: images/val\nnames:\n")
+    with open(f'{RAIZ}/{SALIDA}/monedas.yaml', 'w') as f:
+        f.write(f"path: {RAIZ}/{SALIDA}\ntrain: images/train\nval: images/val\nnames:\n")
         for i, c in enumerate(CLASES): f.write(f"  {i}: '{c}'\n")
 
 

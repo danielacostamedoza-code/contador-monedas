@@ -394,6 +394,7 @@
     const alto = Math.max(1, Math.round(altoOriginal * factor));
     if (lienzoAnalisis.width !== ancho) lienzoAnalisis.width = ancho;
     if (lienzoAnalisis.height !== alto) lienzoAnalisis.height = alto;
+    ctxAnalisis.imageSmoothingEnabled = true; ctxAnalisis.imageSmoothingQuality = 'high';  // se reinicia al cambiar el tamaño
     ctxAnalisis.drawImage(fuente, 0, 0, ancho, alto);
     const img = ctxAnalisis.getImageData(0, 0, ancho, alto);
     return { ancho, alto, factor, anchoOriginal, altoOriginal, pixeles: img.data.buffer };

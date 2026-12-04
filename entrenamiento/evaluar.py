@@ -8,12 +8,16 @@ VALOR = {'1': 1, '2': 2, '5': 5, '10': 10}
 B = '/mnt/project-files/contador-monedas/dataset/crudas/'
 casos = []
 for i in range(1, 15):
-    if i in (7, 8):           # movidas, descartadas
+    if i in (7, 8):  # movidas           # movidas, descartadas
         continue
     casos.append((B + f'lote1/foto{i:02d}.jpg', {'10': 1, '5': 3, '2': 2, '1': 2}))
 for f in ('lote3/a01.jpg', 'lote3/b01.jpg', 'lote3/b02.jpg'):
     casos.append((B + f, {'10': 2, '5': 2, '2': 2, '1': 2}))
 casos.append(('/home/user/contador-monedas/test/foto-ejemplo.png', {'5': 2, '2': 1, '1': 1, '10': 1}))
+# SOLO_NO_VISTAS=1: deja únicamente fotos que el modelo v2 no vio al entrenar.
+if os.environ.get('SOLO_NO_VISTAS'):
+    no_vistas = ('lote1/foto11.jpg', 'lote1/foto12.jpg', 'lote1/foto13.jpg', 'lote1/foto14.jpg', 'lote3/a01.jpg', 'lote3/b01.jpg', 'foto-ejemplo.png')
+    casos = [c for c in casos if c[0].endswith(no_vistas)]
 
 modelo = YOLO(sys.argv[1])
 conf = float(sys.argv[2]) if len(sys.argv) > 2 else 0.4
