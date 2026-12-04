@@ -90,6 +90,20 @@ body {
 .cambio:empty { display: none; }
 .pista { top: 12px; color: var(--texto); border: 1px solid var(--acento); }
 .pista[hidden] { display: none; }
+.pista { max-width: calc(100% - 140px); }
+
+/* Botón flotante sobre la cámara (lámpara): grande para el pulgar, contraste alto. */
+.boton-flotante {
+  position: absolute; top: 12px; right: 12px; z-index: 2;
+  width: 48px; height: 48px; display: grid; place-items: center; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(255, 255, 255, .25);
+  background: rgba(0, 0, 0, .6); color: var(--texto); cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+.boton-flotante svg { width: 24px; height: 24px; }
+.boton-flotante[aria-pressed="true"] { background: var(--acento); color: #111; border-color: var(--acento); }
+.boton-flotante:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+.boton-flotante[hidden] { display: none; }
 
 /* ---------- Conteos ---------- */
 .conteos { background: var(--superficie); border-top: 1px solid var(--borde); }

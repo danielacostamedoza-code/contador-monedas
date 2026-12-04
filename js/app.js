@@ -20,7 +20,7 @@
     total: $('total'), numMonedas: $('num-monedas'), estado: $('estado'),
     lista: $('lista-conteos'), cambio: $('cambio'), pista: $('pista-calibrar'),
     aviso: $('aviso'), avisoTexto: $('aviso-texto'), avisoReintentar: $('aviso-reintentar'), avisoFoto: $('aviso-foto'),
-    btnPausa: $('btn-pausa'), btnCalibrar: $('btn-calibrar'), btnFoto: $('btn-foto'), btnCamara: $('btn-camara'),
+    btnPausa: $('btn-pausa'), btnCalibrar: $('btn-calibrar'), btnFoto: $('btn-foto'), btnCamara: $('btn-camara'), btnLampara: $('btn-lampara'),
     inputFoto: $('input-foto'), dialogo: $('dialogo-calibrar'), opciones: $('opciones-calibrar'),
     btnQuitarCal: $('btn-quitar-calibracion'),
     btnLaptop: $('btn-laptop'), dialogoLaptop: $('dialogo-laptop'), codigoLaptop: $('codigo-laptop'),
@@ -38,6 +38,7 @@
     imagenFoto: null,
     totalMostrado: null,
     camaraFrontal: false,
+    lampara: false,             // lo que el usuario quiere; se vuelve a aplicar si la cámara se reinicia
   };
 
   const estabilizador = new Estabilizacion.Estabilizador(7, C.ORDEN);
@@ -350,6 +351,7 @@
       }
       ocultarAviso();
       actualizarEstadoGeneral();
+      lampara.revisar(this.flujo);
     },
 
     detener() {
@@ -477,6 +479,58 @@
     }
   }
 
+  // ---------------- Lámpara (flash) ----------------
+  // Solo aparece si el celular y el navegador la permiten (Chrome en Android, sobre todo).
+  const lampara = {
+    pista: null,
+    disponible(p) {
+      try { return !!(p && p.getCapabilities && p.getCapabilities().torch); } catch (_) { return false; }
+    },
+    async revisar(flujo) {
+      const p = flujo && flujo.getVideoTracks()[0];
+      this.pista = null;
+      // Algunos celulares reportan la lámpara un momento después de abrir la cámara.
+      for (const ms of [0, 600, 1500]) {
+        if (ms) await esperar(ms);
+        if (!camara.flujo || camara.flujo !== flujo) return;
+        if (this.disponible(p)) { this.pista = p; break; }
+      }
+      el.btnLampara.hidden = !this.pista;
+      if (this.pista && estado.lampara) await this.aplicar(true);
+      else this.pintar(false);
+    },
+    async aplicar(encender) {
+      if (!this.pista) return false;
+      try {
+        await this.pista.applyConstraints({ advanced: [{ torch: encender }] });
+        this.pintar(encender);
+        return true;
+      } catch (e) {
+        console.warn('[lámpara]', e);
+        this.pintar(false);
+        mostrarCambioBreve('No se pudo usar la lámpara');
+        return false;
+      }
+    },
+    pintar(encendida) {
+      el.btnLampara.setAttribute('aria-pressed', String(encendida));
+      const texto = encendida ? 'Apagar lámpara' : 'Encender lámpara';
+      el.btnLampara.setAttribute('aria-label', texto);
+      el.btnLampara.title = texto;
+    },
+  };
+
+  function mostrarCambioBreve(texto) {
+    el.cambio.textContent = texto;
+    clearTimeout(actualizarConteos.t);
+    actualizarConteos.t = setTimeout(() => (el.cambio.textContent = ''), 2500);
+  }
+
+  el.btnLampara.addEventListener('click', async () => {
+    const quiere = el.btnLampara.getAttribute('aria-pressed') !== 'true';
+    if (await lampara.aplicar(quiere)) estado.lampara = quiere;
+  });
+
   // ---------------- Modos ----------------
   function volverACamara() {
     estado.modo = 'camara';
@@ -495,6 +549,7 @@
     estado.modo = 'foto';
     estado.imagenFoto = img;
     camara.detener();
+    el.btnLampara.hidden = true;
     el.video.hidden = true;
     ocultarAviso();
     el.btnFoto.querySelector('span').textContent = 'En vivo';
