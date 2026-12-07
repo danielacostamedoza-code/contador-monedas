@@ -100,7 +100,9 @@ function decodificar(salida, prep, ancho, alto) {
     const cy = (d[n + i] - prep.dy) / prep.esc;
     const w = d[2 * n + i] / prep.esc;
     const h = d[3 * n + i] / prep.esc;
-    cajas.push({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2, cx, cy, w, h, conf: mejor, clase });
+    const puntajes = {};
+    for (let c = 0; c < CLASES.length; c++) puntajes[CLASES[c]] = d[(4 + c) * n + i];
+    cajas.push({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2, cx, cy, w, h, conf: mejor, clase, puntajes });
   }
   cajas.sort((a, b) => b.conf - a.conf);
   const elegidas = [];
@@ -112,7 +114,7 @@ function decodificar(salida, prep, ancho, alto) {
   const dentro = elegidas.filter((c) => c.cx >= 0 && c.cy >= 0 && c.cx <= ancho && c.cy <= alto &&
     Math.max(c.w, c.h) / Math.max(1e-6, Math.min(c.w, c.h)) <= PROPORCION_MAX);
   return filtrarPorTamano(dentro)
-    .map((c) => ({ x: c.cx, y: c.cy, radio: (c.w + c.h) / 4, id: CLASES[c.clase], confianza: c.conf }));
+    .map((c) => ({ x: c.cx, y: c.cy, radio: (c.w + c.h) / 4, id: CLASES[c.clase], confianza: c.conf, puntajes: c.puntajes }));
 }
 
 /**
