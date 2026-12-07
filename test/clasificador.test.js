@@ -44,3 +44,47 @@ test('estabilizador usa la mediana', () => {
   [3, 3, 9, 3, 2].forEach((n) => e.agregar({ '1': n }));
   assert.equal(e.actual()['1'], 3);
 });
+
+const { Seguimiento } = require('../js/estabilizador.js');
+const det = (x, y, id, confianza = 0.9, radio = 20) => ({ x, y, radio, id, confianza });
+
+test('seguimiento: una moneda se cuenta hasta verse en 3 cuadros', () => {
+  const s = new Seguimiento();
+  assert.equal(s.actualizar([det(100, 100, '5')]).length, 0);
+  assert.equal(s.actualizar([det(102, 101, '5')]).length, 0);
+  assert.deepEqual(s.actualizar([det(104, 102, '5')]).map((m) => m.id), ['5']);
+});
+
+test('seguimiento: una lectura mala no cambia la denominación', () => {
+  const s = new Seguimiento();
+  for (let i = 0; i < 4; i++) s.actualizar([det(100 + i, 100, '5')]);
+  const r = s.actualizar([det(105, 100, '2', 0.95)]);
+  assert.equal(r[0].id, '5');
+  assert.equal(r[0].x, 105, 'el círculo sigue al cuadro actual');
+});
+
+test('seguimiento: algo que aparece en un solo cuadro no se cuenta y una moneda que falta un cuadro sigue contada', () => {
+  const s = new Seguimiento();
+  for (let i = 0; i < 3; i++) s.actualizar([det(100, 100, '10')]);
+  let r = s.actualizar([det(100, 100, '10'), det(400, 50, '2')]);
+  assert.equal(r.length, 1);
+  r = s.actualizar([]);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].vistaAhora, false);
+  for (let i = 0; i < 3; i++) r = s.actualizar([]);
+  assert.equal(r.length, 0, 'tras varios cuadros sin verla se olvida');
+});
+
+test('seguimiento: dos monedas juntas no se confunden entre sí', () => {
+  const s = new Seguimiento();
+  for (let i = 0; i < 4; i++) s.actualizar([det(100, 100, '1'), det(141, 100, '10')]);
+  const r = s.actualizar([det(143, 100, '10'), det(102, 100, '1')]);
+  assert.deepEqual(r.map((m) => m.id).sort(), ['1', '10']);
+  assert.equal(r.find((m) => m.id === '1').x, 102);
+});
+
+test('seguimiento: entradas inválidas no rompen nada', () => {
+  const s = new Seguimiento();
+  assert.deepEqual(s.actualizar(null), []);
+  assert.deepEqual(s.actualizar([null, { x: NaN, y: 1, radio: 3 }, { x: 1, y: 1, radio: 0 }]), []);
+});

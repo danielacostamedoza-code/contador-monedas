@@ -55,8 +55,19 @@ body {
 }
 .total-sub { font-size: 14px; color: var(--texto-suave); }
 
+.estado-bloque { flex-shrink: 0; max-width: 50%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.version { font-size: 11px; color: var(--texto-suave); font-variant-numeric: tabular-nums; }
+.version:empty { display: none; }
+.aviso-version {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3;
+  padding: 8px 8px 8px 14px; border-radius: 12px; font-size: 14px;
+  background: rgba(29, 42, 34, .95); border: 1px solid var(--ok);
+}
+.aviso-version .boton { min-height: 44px; }
+.aviso-version[hidden] { display: none; }
 .estado {
-  flex-shrink: 0; max-width: 50%;
+  flex-shrink: 0; max-width: 100%;
   font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 999px;
   border: 1px solid currentColor; text-align: center;
 }

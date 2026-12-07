@@ -18,7 +18,7 @@
   const el = {
     video: $('video'), capa: $('capa'), escenario: $('escenario'),
     total: $('total'), numMonedas: $('num-monedas'), estado: $('estado'),
-    lista: $('lista-conteos'), cambio: $('cambio'), pista: $('pista-calibrar'),
+    lista: $('lista-conteos'), cambio: $('cambio'), pista: $('pista-calibrar'), pistaMover: $('pista-mover'),
     aviso: $('aviso'), avisoTexto: $('aviso-texto'), avisoReintentar: $('aviso-reintentar'), avisoFoto: $('aviso-foto'),
     btnPausa: $('btn-pausa'), btnCalibrar: $('btn-calibrar'), btnFoto: $('btn-foto'), btnCamara: $('btn-camara'), btnLampara: $('btn-lampara'),
     inputFoto: $('input-foto'), dialogo: $('dialogo-calibrar'), opciones: $('opciones-calibrar'),
@@ -42,6 +42,12 @@
   };
 
   const estabilizador = new Estabilizacion.Estabilizador(7, C.ORDEN);
+  // En vivo: cada moneda se sigue entre cuadros y su denominación se decide por votación.
+  const seguimiento = new Estabilizacion.Seguimiento({ ventana: 8, minVistas: 3, maxFaltas: 3 });
+  function reiniciarLectura() {
+    estabilizador.reiniciar();
+    seguimiento.reiniciar();
+  }
   const lienzoAnalisis = document.createElement('canvas');
   const ctxAnalisis = lienzoAnalisis.getContext('2d', { willReadFrequently: true });
   const ctxCapa = el.capa.getContext('2d');
@@ -402,19 +408,107 @@
     return { ancho, alto, factor, anchoOriginal, altoOriginal, pixeles: img.data.buffer };
   }
 
-  function aplicarResultado(res, cuadro, estabilizar) {
+  /**
+   * Solo cuenta lo que el usuario ve: la cámara muestra el video recortado (object-fit: cover), así que
+   * una moneda fuera de la parte visible, o cortada por la orilla, no se cuenta (antes salía un "$2"
+   * fantasma en la esquina, sin círculo).
+   */
+  function filtrarVisibles(monedas, cuadro) {
+    const t = transformacion(cuadro.anchoOriginal, cuadro.altoOriginal, 'cubrir');
+    if (!(t.esc > 0)) return monedas;
+    const k = cuadro.factor / t.esc;   // pantalla -> coordenadas de análisis
+    const x0 = Math.max(0, -t.dx * k), y0 = Math.max(0, -t.dy * k);
+    const x1 = Math.min(cuadro.ancho, (t.ancho - t.dx) * k), y1 = Math.min(cuadro.alto, (t.alto - t.dy) * k);
+    return monedas.filter((m) => {
+      const margen = m.radio * 0.5;   // al menos tres cuartos de la moneda a la vista
+      return m.x - margen >= x0 && m.x + margen <= x1 && m.y - margen >= y0 && m.y + margen <= y1;
+    });
+  }
+
+  // ---------------- Movimiento ----------------
+  // Mientras el celular se mueve, los cuadros salen borrosos (la IA se equivoca) y los círculos se
+  // quedarían atrás de las monedas. Se compara la imagen en miniatura cada 100 ms; si se mueve, se
+  // ocultan los círculos y no se cuenta. Si el umbral no se ajusta al celular (siempre "moviéndose"),
+  // a los 2.5 s se deja de bloquear para que la app nunca se quede sin contar.
+  const movimiento = {
+    lienzo: document.createElement('canvas'),
+    previo: null,
+    moviendo: false,
+    ultimoMovimiento: 0,
+    quietoDesde: 0,
+    moviendoDesde: 0,
+    enRacha: false,
+    ruido: 2,
+    medir() {
+      try {
+        if (estado.modo !== 'camara' || estado.pausado || document.hidden || !camara.activa()) {
+          this.previo = null; this.enRacha = false;
+          return this.poner(false);
+        }
+        const w = 32, h = 24;
+        const c = this.lienzo; if (c.width !== w) { c.width = w; c.height = h; }
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(el.video, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h).data;
+        const gris = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) gris[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+        if (this.previo) {
+          let suma = 0;
+          for (let i = 0; i < gris.length; i++) suma += Math.abs(gris[i] - this.previo[i]);
+          const dif = suma / gris.length;
+          // El ruido de la cámara se aprende de los momentos quietos.
+          if (!this.enRacha) this.ruido = this.ruido * 0.95 + Math.min(dif, 6) * 0.05;
+          const umbralMov = Math.max(7, this.ruido * 3), umbralQuieto = Math.max(4, this.ruido * 2);
+          const ahora = performance.now();
+          if (dif > umbralMov) {
+            this.ultimoMovimiento = ahora; this.quietoDesde = 0;
+            if (!this.enRacha) { this.enRacha = true; this.moviendoDesde = ahora; }
+            this.poner(ahora - this.moviendoDesde < 2500);
+          } else if (dif < umbralQuieto) {
+            if (!this.quietoDesde) this.quietoDesde = ahora;
+            if (ahora - this.quietoDesde > 300) { this.enRacha = false; this.poner(false); }
+          }
+        }
+        this.previo = gris;
+      } catch (e) {
+        this.poner(false);   // si falla la medición, se cuenta como siempre
+      }
+    },
+    poner(valor) {
+      if (valor === this.moviendo) return;
+      this.moviendo = valor;
+      if (el.pistaMover) el.pistaMover.hidden = !valor || estado.calibrando;
+      if (valor) dibujar([]);
+    },
+    /** true si hubo movimiento desde que se tomó el cuadro (el resultado ya no corresponde). */
+    desde(t) {
+      return this.moviendo ||
+        (this.enRacha && this.ultimoMovimiento >= t - 50 && performance.now() - this.moviendoDesde < 2500);
+    },
+  };
+  setInterval(() => movimiento.medir(), 100);
+
+  function aplicarResultado(res, cuadro, enVivo) {
     if (!res || res.error) {
       if (res && res.error && res.error !== 'aun-no-listo') console.warn('[análisis]', res.error);
       return;
     }
-    estado.fuente = cuadro;
-    estado.ultimas = res.monedas;
     if (!res.calibrada && res.escala) estado.escalaPrevia = res.escala;
-    const conteo = C.contar(res.monedas);
-    const mostrado = estabilizar ? estabilizador.agregar(conteo) : conteo;
+    let monedas = res.monedas, mostrado;
+    if (enVivo) {
+      // Cuadro tomado con el celular en movimiento: se descarta y se conserva la última lectura.
+      if (cuadro.tomado && movimiento.desde(cuadro.tomado)) return;
+      const confirmadas = seguimiento.actualizar(filtrarVisibles(monedas, cuadro));
+      mostrado = C.contar(confirmadas);
+      monedas = confirmadas.filter((m) => m.vistaAhora);   // solo se dibuja lo que está en este cuadro
+    } else {
+      mostrado = C.contar(monedas);
+    }
+    estado.fuente = cuadro;
+    estado.ultimas = monedas;
     actualizarConteos(mostrado);
-    enlace.enviar(res.monedas, mostrado, cuadro);
-    dibujar(res.monedas);
+    enlace.enviar(monedas, mostrado, cuadro);
+    dibujar(monedas);
     actualizarEstadoGeneral();
   }
 
@@ -430,6 +524,7 @@
     try {
       if (estado.modo === 'camara' && !estado.pausado && !document.hidden && camara.activa() && detector.listo) {
         const cuadro = prepararCuadro(el.video, el.video.videoWidth, el.video.videoHeight);
+        cuadro.tomado = performance.now();
         const res = await detector.analizar({
           ancho: cuadro.ancho, alto: cuadro.alto, pixeles: cuadro.pixeles,
           escalaCalibrada: estado.escalaCalibrada, escalaPrevia: estado.escalaPrevia,
@@ -445,7 +540,7 @@
     }
   }
 
-  async function analizarFoto(img) {
+  async function analizarFoto(img, reintento = 0) {
     const cuadro = prepararCuadro(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
     estado.fuente = cuadro;
     dibujar([]);
@@ -453,11 +548,25 @@
       ponerEstado('Esperando al detector…', 'cargando');
       return; // se reintenta solo cuando el detector avise que está listo
     }
+    // Si el detector todavía está con un cuadro de la cámara, se espera a que se libere en vez de
+    // perder la foto (antes se quedaba en $0.00 si el usuario elegía la foto en ese instante).
+    for (let intento = 0; intento < 40 && detector.pendiente; intento++) {
+      await esperar(150);
+      if (estado.imagenFoto !== img) return;   // el usuario ya eligió otra foto o salió del modo foto
+    }
+    if (!detector.listo) return;              // se reinició: se analiza al avisar que está listo
     const res = await detector.analizar({
       ancho: cuadro.ancho, alto: cuadro.alto, pixeles: cuadro.pixeles,
       escalaCalibrada: estado.escalaCalibrada, escalaPrevia: null,
     });
-    if (estado.modo === 'foto') aplicarResultado(res, cuadro, false);
+    if (estado.modo !== 'foto' || estado.imagenFoto !== img) return;
+    if (!res) {
+      if (reintento >= 3) { ponerEstado('No pude analizar la foto', 'error'); return; }
+      ponerEstado('No pude analizar la foto · reintentando', 'aviso');
+      setTimeout(() => { if (estado.imagenFoto === img) analizarFoto(img, reintento + 1); }, 1000);
+      return;
+    }
+    aplicarResultado(res, cuadro, false);
   }
 
   function actualizarEstadoGeneral() {
@@ -536,7 +645,7 @@
     estado.modo = 'camara';
     estado.imagenFoto = null;
     estado.fuente = null;
-    estabilizador.reiniciar();
+    reiniciarLectura();
     el.video.hidden = false;
     el.btnFoto.querySelector('span').textContent = 'Foto';
     el.btnPausa.disabled = false;
@@ -591,7 +700,7 @@
         if (monedaParaCalibrar) {
           estado.escalaCalibrada = (monedaParaCalibrar.radio * 2) / d.diametro;
           guardarCalibracion(estado.escalaCalibrada);
-          estabilizador.reiniciar();
+          reiniciarLectura();
         }
         cerrarDialogo();
         alternarCalibrar(false);
@@ -652,7 +761,7 @@
 
   el.btnCamara.addEventListener('click', () => {
     estado.camaraFrontal = !estado.camaraFrontal;
-    estabilizador.reiniciar();
+    reiniciarLectura();
     camara.iniciar();
   });
 
@@ -735,7 +844,7 @@
   el.btnQuitarCal.addEventListener('click', () => {
     estado.escalaCalibrada = null;
     guardarCalibracion(null);
-    estabilizador.reiniciar();
+    reiniciarLectura();
     cerrarDialogo();
     alternarCalibrar(false);
     if (estado.modo === 'foto' && estado.imagenFoto) analizarFoto(estado.imagenFoto);
@@ -764,10 +873,43 @@
   camara.iniciar();
   ciclo();
 
+  // ---------------- Actualizaciones ----------------
+  // El service worker sirve el código desde la red cuando hay internet. Además se busca una versión
+  // nueva al volver a la app y cada 30 min; si llega, se recarga sola en modo cámara o se avisa.
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('[sw]', e));
+    const sw = navigator.serviceWorker;
+    const elVersion = $('version');
+    const avisoVersion = $('aviso-version');
+    const pedirVersion = () => { if (sw.controller) sw.controller.postMessage({ tipo: 'version' }); };
+    sw.addEventListener('message', (ev) => {
+      const d = ev.data || {};
+      if (d.tipo === 'version' && typeof d.version === 'string') elVersion.textContent = d.version.replace('contador-', '');
+    });
+    const habiaControlador = !!sw.controller;
+    let recargando = false;
+    sw.addEventListener('controllerchange', () => {
+      // Primera instalación: el código ya es el de esta versión. Si no, la etiqueta se queda con la
+      // versión que está corriendo hasta recargar.
+      if (!habiaControlador) { pedirVersion(); return; }
+      if (recargando) return;
+      if (estado.modo === 'camara' && !estado.calibrando) {
+        recargando = true;
+        location.reload();
+      } else {
+        avisoVersion.hidden = false;
+      }
+    });
+    $('btn-actualizar').addEventListener('click', () => { recargando = true; location.reload(); });
+    sw.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        pedirVersion();
+        const buscar = () => reg.update().catch(() => {});
+        setInterval(buscar, 30 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
+      })
+      .catch((e) => console.warn('[sw]', e));
   }
 
   // Para pruebas automáticas.
-  window.__contador = { estado, detector, camara, cargarFoto, enlace };
+  window.__contador = { estado, detector, camara, cargarFoto, enlace, movimiento, seguimiento };
 })();
