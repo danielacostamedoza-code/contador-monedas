@@ -445,7 +445,7 @@
     }
   }
 
-  async function analizarFoto(img) {
+  async function analizarFoto(img, reintento = 0) {
     const cuadro = prepararCuadro(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
     estado.fuente = cuadro;
     dibujar([]);
@@ -453,11 +453,25 @@
       ponerEstado('Esperando al detector…', 'cargando');
       return; // se reintenta solo cuando el detector avise que está listo
     }
+    // Si el detector todavía está con un cuadro de la cámara, se espera a que se libere en vez de
+    // perder la foto (antes se quedaba en $0.00 si el usuario elegía la foto en ese instante).
+    for (let intento = 0; intento < 40 && detector.pendiente; intento++) {
+      await esperar(150);
+      if (estado.imagenFoto !== img) return;   // el usuario ya eligió otra foto o salió del modo foto
+    }
+    if (!detector.listo) return;              // se reinició: se analiza al avisar que está listo
     const res = await detector.analizar({
       ancho: cuadro.ancho, alto: cuadro.alto, pixeles: cuadro.pixeles,
       escalaCalibrada: estado.escalaCalibrada, escalaPrevia: null,
     });
-    if (estado.modo === 'foto') aplicarResultado(res, cuadro, false);
+    if (estado.modo !== 'foto' || estado.imagenFoto !== img) return;
+    if (!res) {
+      if (reintento >= 3) { ponerEstado('No pude analizar la foto', 'error'); return; }
+      ponerEstado('No pude analizar la foto · reintentando', 'aviso');
+      setTimeout(() => { if (estado.imagenFoto === img) analizarFoto(img, reintento + 1); }, 1000);
+      return;
+    }
+    aplicarResultado(res, cuadro, false);
   }
 
   function actualizarEstadoGeneral() {
@@ -764,8 +778,41 @@
   camara.iniciar();
   ciclo();
 
+  // ---------------- Actualizaciones ----------------
+  // El service worker sirve el código desde la red cuando hay internet. Además se busca una versión
+  // nueva al volver a la app y cada 30 min; si llega, se recarga sola en modo cámara o se avisa.
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('[sw]', e));
+    const sw = navigator.serviceWorker;
+    const elVersion = $('version');
+    const avisoVersion = $('aviso-version');
+    const pedirVersion = () => { if (sw.controller) sw.controller.postMessage({ tipo: 'version' }); };
+    sw.addEventListener('message', (ev) => {
+      const d = ev.data || {};
+      if (d.tipo === 'version' && typeof d.version === 'string') elVersion.textContent = d.version.replace('contador-', '');
+    });
+    const habiaControlador = !!sw.controller;
+    let recargando = false;
+    sw.addEventListener('controllerchange', () => {
+      // Primera instalación: el código ya es el de esta versión. Si no, la etiqueta se queda con la
+      // versión que está corriendo hasta recargar.
+      if (!habiaControlador) { pedirVersion(); return; }
+      if (recargando) return;
+      if (estado.modo === 'camara' && !estado.calibrando) {
+        recargando = true;
+        location.reload();
+      } else {
+        avisoVersion.hidden = false;
+      }
+    });
+    $('btn-actualizar').addEventListener('click', () => { recargando = true; location.reload(); });
+    sw.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        pedirVersion();
+        const buscar = () => reg.update().catch(() => {});
+        setInterval(buscar, 30 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
+      })
+      .catch((e) => console.warn('[sw]', e));
   }
 
   // Para pruebas automáticas.
