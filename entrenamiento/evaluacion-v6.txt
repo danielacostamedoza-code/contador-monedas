@@ -1,0 +1,10 @@
+Modelo v6 (7 dic 2026): afinado desde v5, 8 épocas, con 7 capturas de pantalla de la app en vivo
+(escenas A, B y D, sin los dibujos de la app gracias a limpiar_capturas.py; repetidas x8).
+La escena C (3 capturas) y la captura lejana B1 se dejaron fuera para medir.
+
+Prueba en el navegador (app real, conf 0.5, entrada 512), 22 fotos:
+              exactos   capturas apartadas (4)   fotos no vistas (7)   cámara (foto-ejemplo $23)
+v3 (antes)     12/22         0/4                    2/7                   $19
+v6             16/22         2/4                    3/7                   $23
+Python (evaluar.py, SOLO_NO_VISTAS, entrada 512, conf 0.5): v3 3/7 y 48/53 monedas; v6 4/7 y 49/53.
+Ojo: real-35 y la escena D sí se usaron al entrenar v5/v6, así que su acierto no cuenta como prueba.
