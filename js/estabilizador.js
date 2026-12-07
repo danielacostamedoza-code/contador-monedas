@@ -12,6 +12,13 @@
     return n % 2 ? v[(n - 1) / 2] : Math.round((v[n / 2 - 1] + v[n / 2]) / 2);
   }
 
+  function medianaExacta(valores) {
+    const v = valores.filter((x) => isFinite(x)).sort((a, b) => a - b);
+    const n = v.length;
+    if (!n) return 0;
+    return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+  }
+
   class Estabilizador {
     constructor(ventana, ids) {
       this.ventana = Math.max(1, ventana || 7);
@@ -60,6 +67,24 @@
 
     reiniciar() { this.pistas = []; }
 
+    /** El usuario dijo qué moneda es (al calibrar): se respeta mientras se siga viendo. */
+    fijar(nPista, id) {
+      const p = this.pistas.find((x) => x.n === nPista);
+      if (p) p.fija = id;
+      return !!p;
+    }
+
+    quitarFijas() { for (const p of this.pistas) p.fija = null; }
+
+    /** Promedio de los puntajes de la IA por denominación (null si la IA no los dio). */
+    static promedioPuntajes(votos) {
+      const con = votos.filter((v) => v.puntajes);
+      if (!con.length) return null;
+      const r = {};
+      for (const v of con) for (const id in v.puntajes) r[id] = (r[id] || 0) + v.puntajes[id] / con.length;
+      return r;
+    }
+
     static denominacion(votos) {
       const suma = {};
       for (const v of votos) suma[v.id] = (suma[v.id] || 0) + Math.max(0.05, v.confianza || 0);
@@ -84,7 +109,7 @@
         pistaUsada.add(i); detUsada.add(j);
         const p = this.pistas[i], m = det[j];
         p.x = m.x; p.y = m.y; p.radio = m.radio;   // el círculo sigue al cuadro actual
-        p.votos.push({ id: m.id, confianza: m.confianza });
+        p.votos.push({ id: m.id, confianza: m.confianza, puntajes: m.puntajes, radio: m.radio });
         if (p.votos.length > this.ventana) p.votos.shift();
         p.vistas++; p.faltas = 0; p.vistaAhora = true;
       }
@@ -92,7 +117,7 @@
       this.pistas = this.pistas.filter((p) => p.faltas <= this.maxFaltas);
       det.forEach((m, j) => {
         if (detUsada.has(j)) return;
-        this.pistas.push({ n: this.siguiente++, x: m.x, y: m.y, radio: m.radio, votos: [{ id: m.id, confianza: m.confianza }], vistas: 1, faltas: 0, vistaAhora: true });
+        this.pistas.push({ n: this.siguiente++, x: m.x, y: m.y, radio: m.radio, votos: [{ id: m.id, confianza: m.confianza, puntajes: m.puntajes, radio: m.radio }], vistas: 1, faltas: 0, vistaAhora: true, fija: null });
       });
       return this.confirmadas();
     }
@@ -102,7 +127,10 @@
         .filter((p) => p.vistas >= this.minVistas)
         .map((p) => {
           const d = Seguimiento.denominacion(p.votos);
-          return { x: p.x, y: p.y, radio: p.radio, id: d.id, confianza: d.acuerdo, vistaAhora: p.vistaAhora, pista: p.n };
+          return {
+            x: p.x, y: p.y, radio: p.radio, id: d.id, confianza: d.acuerdo, vistaAhora: p.vistaAhora, pista: p.n,
+            fija: p.fija, puntajes: Seguimiento.promedioPuntajes(p.votos), radioMedio: medianaExacta(p.votos.map((v) => v.radio || p.radio)),
+          };
         });
     }
   }

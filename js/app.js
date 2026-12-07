@@ -36,6 +36,7 @@
     ultimas: [],               // monedas del último resultado (coordenadas de análisis)
     fuente: null,              // { ancho, alto, factor } del último cuadro analizado
     imagenFoto: null,
+    correccionesFoto: [],       // en modo foto con IA: monedas que el usuario dijo qué son ({ x, y, id })
     totalMostrado: null,
     camaraFrontal: false,
     lampara: false,             // lo que el usuario quiere; se vuelve a aplicar si la cámara se reinicia
@@ -129,6 +130,12 @@
       actualizarConteos.t = setTimeout(() => (el.cambio.textContent = ''), 2500);
     }
     estado.totalMostrado = total;
+  }
+
+  function avisarCambio(texto) {
+    el.cambio.textContent = texto;
+    clearTimeout(actualizarConteos.t);
+    actualizarConteos.t = setTimeout(() => (el.cambio.textContent = ''), 2500);
   }
 
   // ---------------- Dibujo ----------------
@@ -498,10 +505,22 @@
     if (enVivo) {
       // Cuadro tomado con el celular en movimiento: se descarta y se conserva la última lectura.
       if (cuadro.tomado && movimiento.desde(cuadro.tomado)) return;
-      const confirmadas = seguimiento.actualizar(filtrarVisibles(monedas, cuadro));
+      let confirmadas = seguimiento.actualizar(filtrarVisibles(monedas, cuadro));
+      if (detector.modo.id === 'ia') {
+        // Desempate por tamaño con el radio promedio de cada moneda (más estable que el de un cuadro).
+        const decididas = C.decidirConTamano(confirmadas.map((m) => ({ ...m, radio: m.radioMedio || m.radio })));
+        confirmadas = confirmadas.map((m, i) => ({ ...m, id: decididas[i].id, confianza: decididas[i].confianza }));
+      }
       mostrado = C.contar(confirmadas);
       monedas = confirmadas.filter((m) => m.vistaAhora);   // solo se dibuja lo que está en este cuadro
     } else {
+      if (detector.modo.id === 'ia') {
+        const conCorrecciones = monedas.map((m) => {
+          const c = estado.correccionesFoto.find((k) => Math.hypot(k.x - m.x, k.y - m.y) <= m.radio);
+          return c ? { ...m, fija: c.id } : m;
+        });
+        monedas = C.decidirConTamano(conCorrecciones);
+      }
       mostrado = C.contar(monedas);
     }
     estado.fuente = cuadro;
@@ -657,6 +676,7 @@
   function entrarModoFoto(img) {
     estado.modo = 'foto';
     estado.imagenFoto = img;
+    estado.correccionesFoto = [];
     camara.detener();
     el.btnLampara.hidden = true;
     el.video.hidden = true;
@@ -697,7 +717,17 @@
       b.className = 'boton';
       b.textContent = d.nombre;
       b.addEventListener('click', () => {
-        if (monedaParaCalibrar) {
+        if (monedaParaCalibrar && detector.modo.id === 'ia') {
+          // Con la IA, calibrar es corregir: esa moneda queda con el valor que dijo el usuario y su
+          // tamaño sirve de referencia para desempatar las demás.
+          if (estado.modo === 'foto') {
+            estado.correccionesFoto = estado.correccionesFoto.filter((k) => Math.hypot(k.x - monedaParaCalibrar.x, k.y - monedaParaCalibrar.y) > monedaParaCalibrar.radio);
+            estado.correccionesFoto.push({ x: monedaParaCalibrar.x, y: monedaParaCalibrar.y, id: d.id });
+          } else {
+            seguimiento.fijar(monedaParaCalibrar.pista, d.id);
+          }
+          avisarCambio(`Marcada como ${d.nombre}`);
+        } else if (monedaParaCalibrar) {
           estado.escalaCalibrada = (monedaParaCalibrar.radio * 2) / d.diametro;
           guardarCalibracion(estado.escalaCalibrada);
           reiniciarLectura();
@@ -842,6 +872,8 @@
   });
 
   el.btnQuitarCal.addEventListener('click', () => {
+    seguimiento.quitarFijas();
+    estado.correccionesFoto = [];
     estado.escalaCalibrada = null;
     guardarCalibracion(null);
     reiniciarLectura();

@@ -124,7 +124,65 @@
     return centavos / 100;
   }
 
-  const api = { DENOMINACIONES, POR_ID, ORDEN, familiaPorColor, estimarEscala, clasificar, contar, totalDe };
+  /**
+   * Desempate por tamaño para la IA. Las monedas de anillo plateado ($1, $2, $5) se parecen mucho por
+   * el lado del águila; su tamaño real (21, 23 y 25.5 mm) las separa. Con las monedas de la escena se
+   * estima la escala (px por mm) y cada moneda de anillo plateado se reasigna combinando lo que dice
+   * la IA con qué tan bien encaja su tamaño.
+   *   monedas: [{ radio, id, confianza, puntajes?: {'1':p,...}, fija?: id }]
+   *   fija: denominación que el usuario indicó al calibrar; manda sobre todo y sirve de referencia.
+   * Devuelve copias con id y confianza decididos (e idIA con lo que dijo la IA).
+   */
+  const PLATEADAS = ['1', '2', '5'];
+  const SIGMA_TAMANO = (typeof self !== 'undefined' && self.__SIGMA) || 0.07;   // error típico al medir el diámetro
+  const MAX_DISPERSION = (typeof self !== 'undefined' && self.__DISP) || 0.06;  // más que esto = perspectiva fuerte
+
+  function estimarEscalaIA(monedas) {
+    const fijas = monedas.filter((m) => m.fija && POR_ID[m.fija]);
+    const base = fijas.length ? fijas.map((m) => ({ m, id: m.fija, peso: 3 }))
+      : monedas.filter((m) => (m.confianza || 0) >= 0.6 && POR_ID[m.id]).map((m) => ({ m, id: m.id, peso: m.confianza }));
+    if (!fijas.length && base.length < 3) return null;   // con pocas monedas no hay escala confiable
+    const v = base.map((b) => ({ k: (b.m.radio * 2) / POR_ID[b.id].diametro, peso: b.peso })).sort((a, b) => a.k - b.k);
+    const total = v.reduce((s, x) => s + x.peso, 0);
+    let acum = 0, k = null;
+    for (const x of v) { acum += x.peso; if (acum >= total / 2) { k = x.k; break; } }   // mediana pesada
+    if (!k || fijas.length) return k;
+    // Foto inclinada (monedas a distintas distancias): los tamaños no se pueden comparar. Se mide qué
+    // tanto discrepan las escalas de las monedas seguras; si discrepan mucho, no se usa el tamaño.
+    const desv = v.map((x) => Math.abs(Math.log(x.k / k))).sort((a, b) => a - b);
+    const mad = desv[Math.floor(desv.length / 2)];
+    return mad > MAX_DISPERSION ? null : k;
+  }
+
+  function puntajeDe(m, id) {
+    if (m.puntajes && typeof m.puntajes[id] === 'number') return m.puntajes[id];
+    return m.id === id ? (m.confianza || 0.5) : (1 - (m.confianza || 0.5)) / 3;
+  }
+
+  function decidirConTamano(monedas) {
+    const lista = (monedas || []).map((m) => ({ ...m, idIA: m.id }));
+    for (let vuelta = 0; vuelta < 2; vuelta++) {
+      const k = estimarEscalaIA(lista);
+      if (!k || !isFinite(k)) break;
+      for (const m of lista) {
+        if (m.fija && POR_ID[m.fija]) { m.id = m.fija; m.confianza = 1; continue; }
+        if (!PLATEADAS.includes(m.idIA)) continue;   // el $10 la IA lo reconoce bien por su diseño
+        const notas = PLATEADAS.map((id) => {
+          const desvio = Math.log((m.radio * 2) / (k * POR_ID[id].diametro));
+          return Math.log(Math.max(0.02, puntajeDe(m, id))) - (desvio * desvio) / (2 * SIGMA_TAMANO * SIGMA_TAMANO);
+        });
+        const max = Math.max(...notas);
+        const exps = notas.map((n) => Math.exp(n - max));
+        const suma = exps.reduce((a, b) => a + b, 0);
+        const i = notas.indexOf(max);
+        m.id = PLATEADAS[i];
+        m.confianza = exps[i] / suma;
+      }
+    }
+    return lista;
+  }
+
+  const api = { DENOMINACIONES, POR_ID, ORDEN, familiaPorColor, estimarEscala, clasificar, contar, totalDe, decidirConTamano, estimarEscalaIA };
   if (typeof module === 'object' && module.exports) module.exports = api;
   raiz.Clasificador = api;
 })(typeof self !== 'undefined' ? self : globalThis);

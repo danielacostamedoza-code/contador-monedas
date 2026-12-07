@@ -88,3 +88,38 @@ test('seguimiento: entradas inválidas no rompen nada', () => {
   assert.deepEqual(s.actualizar(null), []);
   assert.deepEqual(s.actualizar([null, { x: NaN, y: 1, radio: 3 }, { x: 1, y: 1, radio: 0 }]), []);
 });
+
+const tam = (id, k = 4) => (C.POR_ID[id].diametro * k) / 2;   // radio en px a k px/mm
+const ia = (id, radio, puntajes) => ({ radio, id, confianza: Math.max(...Object.values(puntajes)), puntajes });
+
+test('tamaño: la IA duda entre $2 y $5 y el tamaño decide', () => {
+  const r = C.decidirConTamano([
+    ia('10', tam('10'), { 1: 0, 2: 0, 5: 0, 10: 0.95 }),
+    ia('10', tam('10'), { 1: 0, 2: 0, 5: 0, 10: 0.93 }),
+    ia('1', tam('1'), { 1: 0.9, 2: 0.1, 5: 0, 10: 0 }),
+    ia('2', tam('5'), { 1: 0.05, 2: 0.55, 5: 0.45, 10: 0 }),   // es un $5 que la IA cree $2
+  ]);
+  assert.deepEqual(r.map((m) => m.id), ['10', '10', '1', '5']);
+  assert.equal(r[3].idIA, '2');
+});
+
+test('tamaño: si la IA está muy segura y el tamaño encaja, no cambia nada', () => {
+  const r = C.decidirConTamano([
+    ia('10', tam('10'), { 10: 0.95 }), ia('5', tam('5'), { 5: 0.9, 2: 0.1 }),
+    ia('2', tam('2'), { 2: 0.9, 5: 0.1 }), ia('1', tam('1'), { 1: 0.9, 2: 0.1 }),
+  ]);
+  assert.deepEqual(r.map((m) => m.id), ['10', '5', '2', '1']);
+});
+
+test('tamaño: con menos de 3 monedas no hay escala y se respeta la IA', () => {
+  const r = C.decidirConTamano([ia('2', tam('5'), { 2: 0.6, 5: 0.4 }), ia('10', tam('10'), { 10: 0.9 })]);
+  assert.deepEqual(r.map((m) => m.id), ['2', '10']);
+});
+
+test('tamaño: la moneda que el usuario marcó manda y sirve de referencia', () => {
+  const r = C.decidirConTamano([
+    { ...ia('2', tam('5'), { 2: 0.9, 5: 0.1 }), fija: '5' },
+    ia('2', tam('2'), { 2: 0.5, 5: 0.5 }),
+  ]);
+  assert.deepEqual(r.map((m) => m.id), ['5', '2']);
+});
