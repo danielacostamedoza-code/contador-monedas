@@ -123,3 +123,27 @@ test('tamaño: la moneda que el usuario marcó manda y sirve de referencia', () 
   ]);
   assert.deepEqual(r.map((m) => m.id), ['5', '2']);
 });
+
+test('seguimiento: si el celular se mueve, las monedas marcadas siguen marcadas', () => {
+  const s = new Seguimiento();
+  const escena = (dx) => [det(100 + dx, 100, '2'), det(200 + dx, 100, '10'), det(100 + dx, 200, '1')];
+  for (let i = 0; i < 4; i++) s.actualizar(escena(0));
+  const n = s.confirmadas().find((m) => m.x === 100 && m.y === 100).pista;
+  assert.ok(s.fijar(n, '5'));
+  // desplazamiento grande (más de un radio) de toda la escena
+  const r = s.actualizar(escena(30));
+  const marcada = r.find((m) => m.y === 100 && m.x === 130);
+  assert.equal(marcada.fija, '5');
+  assert.equal(marcada.pista, n);
+});
+
+test('seguimiento: una moneda marcada que desaparece recupera su valor al volver', () => {
+  const s = new Seguimiento({ maxFaltas: 2 });
+  for (let i = 0; i < 4; i++) s.actualizar([det(100, 100, '2'), det(200, 100, '10')]);
+  const n = s.confirmadas().find((m) => m.x === 100).pista;
+  s.fijar(n, '5');
+  for (let i = 0; i < 4; i++) s.actualizar([det(200, 100, '10')]);   // la mano la tapa
+  assert.equal(s.confirmadas().length, 1);
+  for (let i = 0; i < 3; i++) s.actualizar([det(102, 101, '2'), det(200, 100, '10')]);
+  assert.equal(s.confirmadas().find((m) => m.x === 102).fija, '5');
+});

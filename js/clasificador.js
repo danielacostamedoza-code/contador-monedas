@@ -135,20 +135,21 @@
    */
   const PLATEADAS = ['1', '2', '5'];
   const SIGMA_TAMANO = (typeof self !== 'undefined' && self.__SIGMA) || 0.07;   // error típico al medir el diámetro
+  const PISO_IA = (typeof self !== 'undefined' && self.__PISO) || 0.1;
   const MAX_DISPERSION = (typeof self !== 'undefined' && self.__DISP) || 0.06;  // más que esto = perspectiva fuerte
 
   function estimarEscalaIA(monedas) {
-    const fijas = monedas.filter((m) => m.fija && POR_ID[m.fija]);
-    const base = fijas.length ? fijas.map((m) => ({ m, id: m.fija, peso: 3 }))
-      : monedas.filter((m) => (m.confianza || 0) >= 0.6 && POR_ID[m.id]).map((m) => ({ m, id: m.id, peso: m.confianza }));
-    if (!fijas.length && base.length < 3) return null;   // con pocas monedas no hay escala confiable
+    // Referencias: las monedas que marcó el usuario (pesan más) y las que la IA reconoce con seguridad.
+    const base = monedas.filter((m) => POR_ID[m.fija || m.id] && (m.fija || (m.confianza || 0) >= 0.6))
+      .map((m) => ({ m, id: m.fija || m.id, peso: m.fija ? 3 : m.confianza }));
+    if (base.length < 3) return null;   // con pocas monedas no hay escala confiable
     const v = base.map((b) => ({ k: (b.m.radio * 2) / POR_ID[b.id].diametro, peso: b.peso })).sort((a, b) => a.k - b.k);
     const total = v.reduce((s, x) => s + x.peso, 0);
     let acum = 0, k = null;
     for (const x of v) { acum += x.peso; if (acum >= total / 2) { k = x.k; break; } }   // mediana pesada
-    if (!k || fijas.length) return k;
+    if (!k) return null;
     // Foto inclinada (monedas a distintas distancias): los tamaños no se pueden comparar. Se mide qué
-    // tanto discrepan las escalas de las monedas seguras; si discrepan mucho, no se usa el tamaño.
+    // tanto discrepan las escalas de las referencias; si discrepan mucho, no se usa el tamaño.
     const desv = v.map((x) => Math.abs(Math.log(x.k / k))).sort((a, b) => a - b);
     const mad = desv[Math.floor(desv.length / 2)];
     return mad > MAX_DISPERSION ? null : k;
@@ -161,15 +162,19 @@
 
   function decidirConTamano(monedas) {
     const lista = (monedas || []).map((m) => ({ ...m, idIA: m.id }));
+    // Lo que marcó el usuario manda siempre, haya o no escala.
+    for (const m of lista) if (m.fija && POR_ID[m.fija]) { m.id = m.fija; m.confianza = 1; }
     for (let vuelta = 0; vuelta < 2; vuelta++) {
       const k = estimarEscalaIA(lista);
       if (!k || !isFinite(k)) break;
       for (const m of lista) {
-        if (m.fija && POR_ID[m.fija]) { m.id = m.fija; m.confianza = 1; continue; }
+        if (m.fija && POR_ID[m.fija]) continue;
         if (!PLATEADAS.includes(m.idIA)) continue;   // el $10 la IA lo reconoce bien por su diseño
+        // La IA suele estar demasiado segura (0.95 contra 0.00) aun cuando se equivoca: su opinión se
+        // acota con un piso para que una diferencia clara de tamaño pueda corregirla.
         const notas = PLATEADAS.map((id) => {
           const desvio = Math.log((m.radio * 2) / (k * POR_ID[id].diametro));
-          return Math.log(Math.max(0.02, puntajeDe(m, id))) - (desvio * desvio) / (2 * SIGMA_TAMANO * SIGMA_TAMANO);
+          return Math.log(Math.max(PISO_IA, puntajeDe(m, id))) - (desvio * desvio) / (2 * SIGMA_TAMANO * SIGMA_TAMANO);
         });
         const max = Math.max(...notas);
         const exps = notas.map((n) => Math.exp(n - max));
