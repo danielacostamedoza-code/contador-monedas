@@ -39,7 +39,7 @@ const fs = require('fs');
   // 4) en modo foto: aviso en vez de recargar
   await p.waitForFunction(() => window.__contador && window.__contador.detector.listo, null, { timeout: 60000 });
   await p.setInputFiles('#input-foto', '/home/user/repo/test/mezcla-36.jpg'); await p.waitForTimeout(3000); p.on('framenavigated', f => { if (f === p.mainFrame()) console.log('   [navegó]'); }); console.log('   modo', await p.evaluate(() => window.__contador.estado.modo)); console.log('   foto antes del aviso:', await p.textContent('#total'), await p.textContent('#estado'));
-  fs.writeFileSync('/tmp/sitio/sw.js', fs.readFileSync('/tmp/sitio/sw.js', 'utf8').replace("contador-v9", "contador-v10"));
+  fs.writeFileSync('/tmp/sitio/sw.js', fs.readFileSync('/tmp/sitio/sw.js', 'utf8').replace("contador-v11", "contador-v12"));
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await p.waitForFunction(() => !document.getElementById('aviso-version').hidden, null, { timeout: 30000 }).catch(() => {});
   console.log('4) en modo foto, aviso visible:', await p.isVisible('#aviso-version'), '| total sigue', await p.textContent('#total'));
