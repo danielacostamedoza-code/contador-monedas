@@ -1,0 +1,8 @@
+Prueba en el navegador (app real, conf 0.5, entrada 512), 7 dic 2026. 18 fotos de mezclas.
+              exactos   fotos no vistas (7)   foto en vivo real-35 ($35)
+v3 (en app)    12/18        2/7                 $38
+v4             9/18         3/7                 $35 (la vio al entrenar)
+v5             13/18        3/7                 $34 (la vio al entrenar)
+Sin contar real-35, v3 y v5 empatan 12/17; v5 además pierde una moneda en foto-ejemplo.
+Conclusión: se queda v3 en la app. Los pesos v4/v5 (.pt) están en project-files/contador-monedas/modelos/.
+v4: desde yolo11n, 20 épocas, recortes de real-35 x3. v5: desde v4, 9 épocas, recortes x1.
