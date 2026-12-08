@@ -19,7 +19,7 @@ body.visor #video { object-fit: contain; }  /* gana sobre el "cover" de la app d
   display: flex; flex-direction: column; gap: 16px; padding: 20px 16px;
   background: var(--superficie); border-left: 1px solid var(--borde); overflow-y: auto;
 }
-.tarjeta { display: grid; gap: 12px; }
+.tarjeta { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }  /* el contenido nunca ensancha el panel */
 .tarjeta[hidden] { display: none; }
 .tarjeta h1 { margin: 0; font-size: 22px; }
 .total-valor.grande { font-size: clamp(48px, 6vw, 72px); }
@@ -28,7 +28,7 @@ body.visor #video { object-fit: contain; }  /* gana sobre el "cover" de la app d
 .form-codigo label { font-weight: 600; }
 .fila { display: flex; gap: 8px; }
 .fila input {
-  flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: var(--radio);
+  flex: 1; width: 0; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: var(--radio);
   border: 1px solid var(--borde); background: var(--fondo); color: var(--texto);
   font: inherit; font-size: 24px; letter-spacing: .25em; font-variant-numeric: tabular-nums;
 }

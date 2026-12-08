@@ -7,7 +7,7 @@
  *    completos cada vez que cambia VERSION (al instalar el service worker nuevo).
  * Al publicar un cambio de modelo o de código, sube VERSION.
  */
-const VERSION = 'contador-v11';
+const VERSION = 'contador-v12';
 const ESPERA_RED_MS = 3500;
 const PESADOS = /\.(onnx|wasm|mjs)$|vendor\/opencv\.js$|vendor\/peerjs\.min\.js$/;
 const ARCHIVOS = [
